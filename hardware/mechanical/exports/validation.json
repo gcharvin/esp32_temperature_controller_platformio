@@ -3,13 +3,13 @@
   "parts": [
     {
       "name": "01_Shell_open_front_and_rear",
-      "volume_mm3": 166142.432,
+      "volume_mm3": 165495.45,
       "solids": 1,
       "group": "shell"
     },
     {
       "name": "02_Removable_front_LCD_A",
-      "volume_mm3": 59874.705,
+      "volume_mm3": 62175.282,
       "solids": 1,
       "group": "front"
     },
@@ -21,7 +21,7 @@
     },
     {
       "name": "04_Rear_panel_with_latches",
-      "volume_mm3": 48377.783,
+      "volume_mm3": 48546.031,
       "solids": 1,
       "group": "rear"
     },
@@ -1141,7 +1141,7 @@
           100,
           0
         ],
-        "prism_count": 208,
+        "prism_count": 212,
         "reversible": true
       },
       {
@@ -1167,6 +1167,28 @@
         "reversible": true
       },
       {
+        "stage": "6 B extraction at lateral limit -0.4 mm",
+        "method": "planar-face translational swept volumes",
+        "translation_mm": [
+          0,
+          50,
+          0
+        ],
+        "prism_count": 171,
+        "reversible": true
+      },
+      {
+        "stage": "6 B extraction at lateral limit +0.4 mm",
+        "method": "planar-face translational swept volumes",
+        "translation_mm": [
+          0,
+          50,
+          0
+        ],
+        "prism_count": 171,
+        "reversible": true
+      },
+      {
         "stage": "7 rear panel withdrawal / reverse insertion",
         "method": "planar-face translational swept volumes",
         "translation_mm": [
@@ -1174,8 +1196,15 @@
           60,
           0
         ],
-        "prism_count": 37,
+        "prism_count": 38,
         "reversible": true
+      },
+      {
+        "stage": "8 B seated at guide clearance limits",
+        "side_clearance_per_side_mm": 0.4,
+        "vertical_clearance_mm": 0.25,
+        "rear_clearance_mm": 0.3,
+        "front_and_two_rear_stops_engage": true
       },
       {
         "stage": "9 B connector service",
@@ -1224,14 +1253,8 @@
     "one_connected_solid_per_print_part": true
   },
   "STEP_round_trip_solids": 107,
-  "B_extraction_samples_mm": [
-    0,
-    10,
-    25,
-    50
-  ],
-  "B_continuous_extraction_check": "Conservative swept bounding box clear from 0 to 50 mm, rear panel and all cables removed",
-  "STEP_volume_mm3": 419997.607,
+  "B_continuous_extraction_check": "Exact swept volumes clear over 50 mm at nominal position and lateral limits, rear panel and cables removed",
+  "STEP_volume_mm3": 421819.449,
   "fusion_import_tested": false,
   "light_sensor": {
     "center_x_z_mm": [

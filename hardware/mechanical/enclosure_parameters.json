@@ -1,5 +1,5 @@
 {
-  "revision": "0.12 - stock alternatives: HCTL sockets and C10 height16.5mm; six printed pieces retained",
+  "revision": "0.13 - reinforced PCB A standoffs, lateral guides for B carrier and rounded exterior",
   "case_mm": {
     "width": 155,
     "height": 100,
@@ -7,7 +7,16 @@
     "wall": 3
   },
   "pcb_thickness_mm": 1.6,
+  "exterior_corner_radius_mm": 4,
+  "outer_face_edge_radius_mm": 0.8,
   "tray_clearance_mm": 0.25,
+  "tray_side_guides": {
+    "clearance_per_side_mm": 0.4,
+    "wall_mm": 2.4,
+    "engagement_height_mm": 3.2,
+    "lead_in_length_mm": 4,
+    "lead_in_flare_mm": 1.6
+  },
   "clip_mm": {
     "arm_length": 16,
     "arm_thickness": 1.2,
@@ -129,6 +138,10 @@
   },
   "front_panel": {
     "thickness_mm": 3,
+    "A_post_width_mm": 4,
+    "A_post_height_mm": 6,
+    "A_post_root_flare_mm": 1.5,
+    "A_post_root_length_mm": 8,
     "removal_direction": "negative y (front)",
     "latch_release_displacement_mm": 1.2,
     "equipped_mounting_order": [
@@ -187,5 +200,5 @@
     "material": "translucent insert; opaque cassette and facade",
     "notes": "Planning envelope only: sensor centered, connector toward top. Measure actual breakout and qualify optical transmission before final printing."
   },
-  "export_tag": "v12"
+  "export_tag": "v13"
 }

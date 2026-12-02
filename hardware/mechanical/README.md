@@ -1,26 +1,26 @@
-# Maquette 3D v0.12 — jack de sonde compact et PCB B avec buck intégré
+# Maquette 3D v0.13 — façade renforcée et berceau B guidé
 
-Révision du **9 novembre 2026**. Boîtier nu **155 × 100 × 115 mm**, paroi 3 mm.
+Révision du **2 décembre 2026**. Boîtier nu **155 × 100 × 115 mm**, paroi nominale 3 mm.
 La carte B v0.5 porte maintenant son LM2596 : le XL4015, son berceau, ses guides,
 la cloison de sa baie et sa butée arrière sont supprimés. Le volume libéré à
 côté de B peut servir au passage des faisceaux. A reste à v0.4.
 
 ## Ouvrir dans Fusion 360
 
-- **`exports/enclosure_v12_integrated_buck.step`** : assemblage complet courant.
-- `exports/enclosure_v12_printed_parts.step` : les six pièces imprimées seules.
+- **`exports/enclosure_v13_integrated_buck.step`** : assemblage complet courant.
+- `exports/enclosure_v13_printed_parts.step` : les six pièces imprimées seules.
 - `exports/enclosure_exploded.step` et `enclosure_printed_parts_exploded.step` : vues éclatées courantes.
-- `exports/parts_v12/` : STEP et STL individuels.
+- `exports/parts_v13/` : STEP et STL individuels.
 - `exports/preview_service.png`, `preview_b_power.png`, `preview_exploded.png` : arrière ouvert, B équipée et vue éclatée.
 - `exports/preview_light_sensor.png`, `preview_light_sensor_front.png` : fixation intérieure et fenêtre extérieure, vues locales de la géométrie réelle.
-- `exports/validation.json`, `assembly_sequence_validation.json`, `source_manifest_v12.json` : résultats et traçabilité.
-- `exports/enclosure_v12_integrated_buck_fusion_bundle.zip` : STEP, STL, sources, documentation et contrôles regroupés.
+- `exports/validation.json`, `assembly_sequence_validation.json`, `source_manifest_v13.json` : résultats et traçabilité.
+- `exports/enclosure_v13_integrated_buck_fusion_bundle.zip` : STEP, STL, sources, documentation et contrôles regroupés.
 
-Les fichiers numérotés v01 à v09 et leurs dossiers de pièces sont historiques. Les exports
-sans numéro listés ci-dessus correspondent à v0.12. Ne pas employer l'ancienne
+Les fichiers numérotés v01 à v12 et leurs dossiers de pièces sont historiques. Les exports
+sans numéro listés ci-dessus correspondent à v0.13. Ne pas employer l'ancienne
 vue `preview_buck.png`, qui représente encore le module externe.
 
-Le STEP contient une arborescence de solides nommés : **105 solides valides** dans
+Le STEP contient une arborescence de solides nommés : **107 solides valides** dans
 le complet, **6 solides connectés** dans les pièces imprimées. Il ne transporte
 pas l'historique paramétrique natif Fusion. Les sources paramétriques sont
 `build_enclosure.py`, `light_sensor_mount.py`, `enclosure_parameters.json` et `../placement.json`.
@@ -34,14 +34,22 @@ exécutée pour cette révision. Aucun fichier `.f3d` n'est fourni.
 | 01 Coque ouverte | Guides et butées de B, fenêtre USB latérale, ventilation sur les deux flancs |
 | 02 Façade équipée | Supports à rainures et clips du LCD et de A, intégrés à la façade |
 | 03 Berceau B | Rainure basse, guides, deux clips et poignées ; coulissement vers l'arrière |
-| 04 Panneau arrière | Lèvre, clips, butée de B, deux presse-étoupes et prise sonde |
+| 04 Panneau arrière | Lèvre, clips, deux butées de B, deux presse-étoupes et prise sonde |
 | 05 Fenêtre translucide | Insert à collerette, membrane extérieure fermée de 0,6 mm ; filament translucide |
 | 06 Cassette BH1750 | Porte le petit PCB avec deux clips, puits opaque vers la fenêtre ; retenue par deux clips de façade |
 
 Chaque pièce est un seul solide connecté. Le LCD et A se montent sur la façade
 hors du boîtier ; B se monte dans son berceau hors du boîtier. Les guides de la
-coque et les butées avant/arrière retiennent le berceau. Jeu nominal de guidage
-0,25 mm ; jeu de butée arrière 0,3 mm.
+coque et les butées avant/arrière retiennent le berceau. Les quatre rebords
+chanfreinés en entrée donnent **0,40 mm de jeu latéral par côté** ; le jeu
+vertical est de **0,25 mm** à chaque glissière. Deux butées arrière, derrière
+les poignées du berceau, donnent **0,30 mm de jeu longitudinal** à la fermeture.
+
+Les **quatre pieds du cadre A**, longs de 40,6 mm dans le modèle, passent de
+3 × 3 à **4 × 6 mm**, avec un gousset à chaque pied côté façade. Les pieds du
+LCD sont plus courts (10,7 mm). Les cadres, pieds et goussets sont imprimés
+en un seul tenant avec la façade. Les rayons extérieurs sont de **4 mm** aux
+angles du boîtier et de **0,8 mm** au pourtour des faces avant et arrière.
 
 Les supports capturent le bord inférieur des PCB sur 3 mm, avec appuis latéraux
 1,5 mm et clips latéraux. PCB nominal 1,6 mm, jeu total de rainure 0,6 mm ; bras
@@ -216,7 +224,7 @@ la soudure sans traction ; sortir le panneau avant démontage de B.
 
 **L'équivalence dimensionnelle du lot Amazon avec le dessin Tayda n'est pas
 vérifiée.** La référence alternative documentée est Tayda **A-2585**. Imprimer
-d'abord `98_Optional_jack_fit_coupon.stl` dans `parts_v12/`, puis tester le jack,
+d'abord `98_Optional_jack_fit_coupon.stl` dans `parts_v13/`, puis tester le jack,
 sa rondelle et son écrou réels. Le coupon est séparé des six pièces du boîtier.
 Le jeu FDM, la rigidité locale et la tenue au serrage restent à essayer.
 
@@ -256,18 +264,22 @@ n'est revendiquée.
 ## Contrôles et suite
 
 Le générateur vérifie les solides, leurs connexions, les racines des clips et les
-collisions, puis **20 étapes** de montage/service : mise en place du LCD, de A et
+collisions, puis **23 étapes** de montage/service : mise en place du LCD, de A et
 de B, insertion de façade, branchement USB, extraction de B, retrait du panneau
 et accès aux connecteurs. Les translations utilisent des volumes balayés ; les
 pivots sont échantillonnés tous les 0,1° de 4° à 0°. Les mouvements inverses
 supposent les mêmes déconnexions et clips libérés. Les deux rapports ne doivent
-contenir aucune collision ni étape en échec.
+contenir aucune collision ni étape en échec. La sortie de B est vérifiée aussi
+aux deux limites du jeu latéral. Les butées sont vérifiées aux quatre
+combinaisons extrêmes de jeu latéral et vertical.
 
 Les six pièces imprimées sont réimportées du STEP avec conservation de leur
 volume et un solide connecté par pièce ; le complet est également réimporté.
 Ces contrôles ne simulent ni les efforts, les doigts, les tolérances, les fils,
-la fatigue des clips ou la dissipation. Essayer un coupon de rainure/clip et un
-montage câblé avant impression définitive.
+la fatigue des clips ou la dissipation. Pour le premier montage, poser la
+façade à plat sur l'établi, présenter la carte dans la rainure, puis écarter
+les clips à la main pendant le rabattement. Vérifier les supports sous les
+traverses des cadres dans le trancheur.
 
 L'[audit électronique](../review/routing/electronics_readiness_v05.json) confirme
 les simulations existantes sans nouveau changement du circuit. Les prochains

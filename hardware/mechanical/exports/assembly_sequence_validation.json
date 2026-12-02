@@ -173,7 +173,7 @@
         100,
         0
       ],
-      "prism_count": 208,
+      "prism_count": 212,
       "reversible": true
     },
     {
@@ -199,6 +199,28 @@
       "reversible": true
     },
     {
+      "stage": "6 B extraction at lateral limit -0.4 mm",
+      "method": "planar-face translational swept volumes",
+      "translation_mm": [
+        0,
+        50,
+        0
+      ],
+      "prism_count": 171,
+      "reversible": true
+    },
+    {
+      "stage": "6 B extraction at lateral limit +0.4 mm",
+      "method": "planar-face translational swept volumes",
+      "translation_mm": [
+        0,
+        50,
+        0
+      ],
+      "prism_count": 171,
+      "reversible": true
+    },
+    {
       "stage": "7 rear panel withdrawal / reverse insertion",
       "method": "planar-face translational swept volumes",
       "translation_mm": [
@@ -206,8 +228,15 @@
         60,
         0
       ],
-      "prism_count": 37,
+      "prism_count": 38,
       "reversible": true
+    },
+    {
+      "stage": "8 B seated at guide clearance limits",
+      "side_clearance_per_side_mm": 0.4,
+      "vertical_clearance_mm": 0.25,
+      "rear_clearance_mm": 0.3,
+      "front_and_two_rear_stops_engage": true
     },
     {
       "stage": "9 B connector service",

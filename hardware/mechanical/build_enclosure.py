@@ -67,6 +67,12 @@ def add(name,shape,color,group,physical=True):
     PARTS.append({'name':name,'shape':shape,'color':COLORS.get(color,color),'group':group,'physical':physical})
     return shape
 
+def round_outer_panel(panel,blank,exterior_edge):
+    rounded=(blank.edges('|Y').fillet(P['exterior_corner_radius_mm'])
+             .edges(exterior_edge).fillet(P['outer_face_edge_radius_mm']))
+    return panel.cut(blank.cut(rounded)).clean()
+
+
 def pcb_frame(x,zbottom,width,height,face,open_upper=False,groove_capture=3):
     """Continuous lower groove, side guides and two outward-releasing side clips.
 
@@ -160,9 +166,11 @@ def lateral_vents(shell,bare_tube):
 def main(validate=True):
     front=P['rear_panel_mm']['thickness'];rear_y=D-front
     # Open-ended tube. Front is a separate, removable equipped faceplate.
-    shell=box(0,T,0,W,rear_y-T,H).cut(box(T,T-.1,T,W-2*T,rear_y-T+.2,H-2*T))
+    shell=(box(0,T,0,W,rear_y-T,H).edges('|Y').fillet(P['exterior_corner_radius_mm'])
+           .cut(box(T,T-.1,T,W-2*T,rear_y-T+.2,H-2*T)))
     bare_tube=shell
-    facade=box(0,0,0,W,T,H)
+    front_blank=box(0,0,0,W,T,H)
+    facade=front_blank
     win=P['lcd_window_mm']
     facade=facade.cut(box(win['center_x']-win['width']/2,-.1,win['center_z']-win['height']/2,
                          win['width'],T+.2,win['height']))
@@ -187,20 +195,37 @@ def main(validate=True):
     lcd_frame=pcb_frame(8,28,98,60,15.1)
     ax,ay,aface=LAYOUT['assembly']['A_board_origin_x_y_d_mm'];az=H-ay-75
     a_frame=pcb_frame(ax,az,110,75,aface,open_upper=True)
-    posts=[]
-    for px,pz,pw,ph,pface in [(8,28,98,60,15.1),(ax,az,110,75,aface)]:
-        back=pface-P['pcb_thickness_mm']
-        for sx in (px-4,px+pw+1):
-            for sz in (pz-4,pz+ph+1):posts.append(box(sx,T-.5,sz,3,back-.3-(T-.5),3))
+    post_start=T-.5
+    thickness=P['pcb_thickness_mm']
+    lcd_posts=[box(x,post_start,z,3,15.1-thickness-.3-post_start,3)
+               for x in (4,107) for z in (24,89)]
+    front_spec=P['front_panel']
+    post_width=front_spec['A_post_width_mm']
+    post_height=front_spec['A_post_height_mm']
+    root_flare=front_spec['A_post_root_flare_mm']
+    root_length=front_spec['A_post_root_length_mm']
+    a_posts=[]
+    for x in (ax-4.5,ax+111):
+        for bottom in (True,False):
+            z=az-1-post_height if bottom else az+76
+            a_posts.append(box(x,post_start,z,post_width,aface-thickness-.3-post_start,post_height))
+            edge=z if bottom else z+post_height
+            outer=edge-root_flare if bottom else edge+root_flare
+            gusset=(cq.Workplane('YZ',origin=(x,0,0))
+                    .polyline([(post_start,outer),(post_start,z+post_height/2),(post_start+root_length,edge)])
+                    .close().extrude(post_width))
+            a_posts.append(gusset)
     bare_front=facade
-    facade=fuse([facade,lcd_frame,a_frame]+posts)
+    facade=fuse([facade,lcd_frame,a_frame]+lcd_posts+a_posts)
     if P.get('light_sensor',{}).get('enabled'):
         LIGHT_MOUNT.update(light_sensor_mount.build(facade,P['light_sensor']))
         facade=LIGHT_MOUNT['facade']
     LCD_DETAIL.extend([
         {'name':'Front_support_piece','shape':bare_front,'color':COLORS['shell'],'group':'lcd_detail'},
-        {'name':'LCD_mount_integral_with_front','shape':fuse([lcd_frame]+posts[:4]),'color':COLORS['tray'],'group':'lcd_detail'}])
+        {'name':'LCD_mount_integral_with_front','shape':fuse([lcd_frame]+lcd_posts),'color':COLORS['tray'],'group':'lcd_detail'}])
+    # Use the slightly larger, unrounded panels to bound the assembly sweeps.
     RELEASED_PRINT_SHAPES['front']=facade.cut(fl).cut(fr).union(fl.translate((1.2,0,0))).union(fr.translate((-1.2,0,0)))
+    facade=round_outer_panel(facade,front_blank,'<Y')
     # B support is a separate removable carrier; slide direction is +y.
     bx,by,bface=LAYOUT['assembly']['B_board_origin_x_y_d_mm'];bz=H-by-65
     tray=pcb_frame(bx,bz,90,65,bface)
@@ -210,20 +235,39 @@ def main(validate=True):
     for z in (fmin-gap-2,fmax+gap):
         shell=shell.union(box(T-.5,78,z,bx+4-(T-.5),29,2))
         shell=shell.union(box(bx+86,78,z,W-T+.5-(bx+86),29,2))
+    # Guide the four outside corners of the carrier, clear of the PCB and clips.
+    lateral=P['tray_side_guides']
+    side_gap=lateral['clearance_per_side_mm']
+    wall=lateral['wall_mm']
+    engagement=lateral['engagement_height_mm']
+    guide_start,guide_end=80,107
+    chamfer_start=guide_end-lateral['lead_in_length_mm']
+    flare=lateral['lead_in_flare_mm']
+    assert 0<flare<wall
+    for edge,direction in ((bx-4-side_gap,-1),(bx+94+side_gap,1)):
+        outside=edge+direction*wall
+        outline=[(edge,guide_start),(outside,guide_start),(outside,guide_end),
+                 (edge+direction*flare,guide_end),(edge,chamfer_start)]
+        for z in (fmin-gap-.5,fmax-engagement):
+            wall_shape=(cq.Workplane('XY',origin=(0,0,z)).polyline(outline)
+                        .close().extrude(engagement+gap+.5))
+            shell=shell.union(wall_shape)
     # Front stops, only at the carrier sides; board remains freely extractible.
     for x in (bx-4,bx+86):shell=shell.union(box(x,77.5,fmin-gap-.3,8,2.9,4+gap+.3))
     shell=lateral_vents(shell,bare_tube)
     # Rear panel: integral locating lip and two cantilever side latches.
     rc=P['rear_panel_mm']['lip_clearance'];ld=P['rear_panel_mm']['lip_depth']
-    panel=box(0,rear_y,0,W,front,H)
+    rear_blank=box(0,rear_y,0,W,front,H)
+    panel=rear_blank
     lip=box(T+rc,rear_y-ld,T+rc,W-2*(T+rc),ld,H-2*(T+rc))
     lip=lip.cut(box(T+rc+1.6,rear_y-ld-.1,T+rc+1.6,W-2*(T+rc+1.6),ld+.2,H-2*(T+rc+1.6)))
     arm=box(3.35,98,46,1.2,14,8)
     hook=cq.Workplane('XY').polyline([(3.35,98),(1.8,101),(1.8,104),(4.55,104),(4.55,98)]).close().extrude(8).translate((0,0,46))
     latch=arm.union(hook)
     panel=fuse([panel,lip,latch,latch.mirror('YZ').translate((W,0,0))])
-    # Soft stop behind the carrier's right handle, gap at rest.
-    panel=panel.union(box(bx+93,103.3,bz+24,4,rear_y-103.3,8))
+    # One stop behind each handle, to restrain rotation as well as translation.
+    for x in (bx-7,bx+93):
+        panel=panel.union(box(x,103.3,bz+24,4,rear_y-103.3,8))
     for port in P['bulkheads']:
         panel=panel.cut(cyl(port['center_x_mm'],rear_y-ld-.1,port['center_z_mm'],
                             port['hole_diameter_mm']/2,front+ld+.2))
@@ -243,6 +287,7 @@ def main(validate=True):
             dims=port['drawing_mm']
             assert dims['thread_length']-web>=1.5+.3+.5, 'Nut, washer and thread reserve'
     RELEASED_PRINT_SHAPES['rear']=panel.cut(latch).cut(latch.mirror('YZ').translate((W,0,0))).union(latch.translate((1.5,0,0))).union(latch.mirror('YZ').translate((W-1.5,0,0)))
+    panel=round_outer_panel(panel,rear_blank,'>Y')
     add('01_Shell_open_front_and_rear',shell,'shell','shell')
     add('02_Removable_front_LCD_A',facade,'shell','front')
     add('03_B_removable_carrier',tray,'tray','B')
@@ -484,11 +529,30 @@ def verify_assembly_paths():
     usb_plug=byname['USB_C_DEVKIT_MALE_PLUG_TBD']['shape']
     translating('5 USB male plug insertion after front fitted',[usb_plug.translate((15,0,0))],(-15,0,0),
                 [tube]+front_at_rest+[p['shape'] for p in usb_fixed])
-    translating('6 B carrier extraction / reverse insertion',[p['shape'] for p in b_parts],(0,50,0),
-                [tube]+front_at_rest+[p['shape'] for p in usb_fixed]+[usb_plug])
+    b_shapes=[p['shape'] for p in b_parts]
+    b_obstacles=[tube]+front_at_rest+[p['shape'] for p in usb_fixed]+[usb_plug]
+    translating('6 B carrier extraction / reverse insertion',b_shapes,(0,50,0),b_obstacles)
+    side_gap=P['tray_side_guides']['clearance_per_side_mm']
+    vertical_gap=P['tray_clearance_mm']
+    carrier=byname['03_B_removable_carrier']['shape']
+    panel=byname['04_Rear_panel_with_latches']['shape']
+    for dx in (-side_gap,side_gap):
+        translating(f'6 B extraction at lateral limit {dx:+g} mm',
+                    shift_shapes(b_shapes,(dx,0,0)),(0,50,0),b_obstacles)
+        beyond=dx*1.125
+        assert _overlap(carrier.translate((beyond,0,0)),tube)>1e-4,'B lateral guide does not stop overtravel'
+        for dz in (-vertical_gap,vertical_gap):
+            corner=carrier.translate((dx,0,dz))
+            collision('8 B seated at guide clearance limits',[corner],[tube,panel])
+            assert _overlap(corner.translate((0,-.05,0)),tube)>1e-4,'B front stop missed at guide limit'
+            stop_contact=corner.translate((0,.35,0)).val().intersect(panel.val())
+            assert len(stop_contact.Solids())==2,'B rear stop missed at guide limit'
     rear_parts=[RELEASED_PRINT_SHAPES['rear']]+[p['shape'] for p in PARTS if p['group']=='rear' and p['physical'] and not p['name'].startswith('04_')]
     translating('7 rear panel withdrawal / reverse insertion',rear_parts,(0,60,0),
-                [tube]+front_at_rest+[p['shape'] for p in usb_fixed]+[usb_plug]+[p['shape'] for p in b_parts])
+                b_obstacles+b_shapes)
+    tests.append({'stage':'8 B seated at guide clearance limits',
+                  'side_clearance_per_side_mm':side_gap,'vertical_clearance_mm':vertical_gap,
+                  'rear_clearance_mm':.3,'front_and_two_rear_stops_engage':True})
     # Free corridors ABOVE the terminal/housing envelopes. Connector mating
     # detail is deliberately not asserted by these simplified component boxes.
     bspec=next(b for b in LAYOUT['boards'] if b['name']=='pcb_b_temperature')
@@ -594,20 +658,6 @@ def validate_export():
         for other in [part for part in PARTS if part['group'] in ('A','B','LCD','light') and part['physical']]:
             overlap=_overlap(usb_part['shape'],other['shape'])
             if overlap>1e-4:summary['collisions_mm3'].append([usb_part['name'],other['name'],round(overlap,5)])
-    b_envelope=cq.Compound.makeCompound([p['shape'].val() for p in b_parts]).BoundingBox()
-    swept=box(b_envelope.xmin,b_envelope.ymin,b_envelope.zmin,
-              b_envelope.xlen,b_envelope.ylen+50,b_envelope.zlen)
-    # B and its carrier can translate 50 mm rearward after panel/cables removal.
-    fixed=[p for p in PARTS if p['group'] in ('shell','front','A','LCD','USB','light')]
-    for obstacle in fixed:
-        volume=_overlap(swept,obstacle['shape'])
-        if volume>1e-4:summary['collisions_mm3'].append(['B_swept_bounding_box_0_to_50',obstacle['name'],round(volume,5)])
-    for distance in (0,10,25,50):
-        for moving in [p for p in PARTS if p['group']=='B' and p['physical']]:
-            shape=moving['shape'].translate((0,distance,0))
-            for obstacle in fixed:
-                vol=_overlap(shape,obstacle['shape'])
-                if vol>1e-4:summary['collisions_mm3'].append(['B_extraction_'+str(distance),moving['name'],obstacle['name'],round(vol,5)])
     (OUT/'validation.json').write_text(json.dumps(summary,indent=2)+'\n',encoding='utf-8')
     if summary['collisions_mm3']:raise AssertionError(summary['collisions_mm3'])
     summary['assembly_sequence']=verify_assembly_paths()
@@ -629,8 +679,7 @@ def validate_export():
     reimport=cq.importers.importStep(str(OUT/'enclosure_assembled.step'))
     assert reimport.val().isValid() and len(reimport.val().Solids())>=len(PARTS)
     summary['STEP_round_trip_solids']=len(reimport.val().Solids())
-    summary['B_extraction_samples_mm']=[0,10,25,50]
-    summary['B_continuous_extraction_check']='Conservative swept bounding box clear from 0 to 50 mm, rear panel and all cables removed'
+    summary['B_continuous_extraction_check']='Exact swept volumes clear over 50 mm at nominal position and lateral limits, rear panel and cables removed'
     summary['STEP_volume_mm3']=round(reimport.val().Volume(),3)
     summary['fusion_import_tested']=False
     summary['light_sensor']=LIGHT_MOUNT.get('summary')
