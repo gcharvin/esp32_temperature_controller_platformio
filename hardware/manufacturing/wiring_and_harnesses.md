@@ -89,6 +89,9 @@ ou envoi au câbleur n’est effectué.
 
 ## Puissance et sonde sur B
 
+Sur la [façade arrière de la v0.17](../mechanical/README_v17.md#façade-arrière-et-câblage), le contact central du jack 24 V passe par l’interrupteur SW1 avant B/J2.1. Le retour B/J2.2 reste direct. Le câblage direct décrit ci-dessous correspond aux coques sans SW1.
+
+
 | Connecteur | Pin1 | Pin2 |
 | --- | --- | --- |
 | J2, entrée | +24 V / VIN_RAW | PGND / retour alimentation |

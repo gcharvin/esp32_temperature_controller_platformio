@@ -1,5 +1,5 @@
 {
-  "revision": "0.13 - reinforced PCB A standoffs, lateral guides for B carrier and rounded exterior",
+  "revision": "0.14 - rear 24 V DC jack and optional reducer for the v0.13 panel",
   "case_mm": {
     "width": 155,
     "height": 100,
@@ -56,17 +56,40 @@
   "bulkheads": [
     {
       "name": "POWER_24V",
-      "kind": "cable_gland_M12_envelope",
+      "kind": "PJ067B_panel_jack",
       "center_x_mm": 22,
       "center_z_mm": 75,
-      "hole_diameter_mm": 12.5,
-      "inside_depth_mm": 12,
-      "outside_depth_mm": 14,
-      "body_diameter_mm": 20,
-      "cable_diameter_mm": 5.5,
-      "amazon_url": "https://www.amazon.fr/dp/B0CLLQCCWW",
-      "supplier_reference": "HB-Digital M12, cable 3..6.5mm; exact mechanical drawing unavailable",
-      "dimensions_verified": false
+      "hole_diameter_mm": 8.3,
+      "counterbore_diameter_mm": 15,
+      "mounting_web_mm": 2.4,
+      "outside_depth_mm": 0.7,
+      "body_envelope_width_mm": 11.6,
+      "inside_depth_mm": 15,
+      "solder_keepout_diameter_mm": 20,
+      "solder_keepout_depth_mm": 24,
+      "drawing_mm": {
+        "thread_diameter": 7.9375,
+        "thread_pitch": 0.79375,
+        "thread_length": 5.7,
+        "plug_outer_diameter": 5.5,
+        "nut_corner_diameter": 12.48,
+        "nut_thickness": 2,
+        "washer_outer_diameter": 11.2,
+        "washer_thickness": 0.6
+      },
+      "retrofit_mm": {
+        "legacy_hole_diameter": 12.5,
+        "pilot_diameter": 12.15,
+        "flange_diameter": 18,
+        "flange_thickness": 1.2,
+        "flange_web": 0.4,
+        "nut_pocket_diameter": 13.5,
+        "rear_shim_diameter": 14,
+        "rear_shim_bore": 8,
+        "rear_shim_thickness": 0.3
+      },
+      "dimension_source": "https://www.sameskydevices.com/product/resource/pj-067b.pdf#page=2",
+      "supplier_reference": "Same Sky PJ-067B, 5.5 x 2.5 mm, 24 VDC 5 A"
     },
     {
       "name": "HEATER",
@@ -200,5 +223,5 @@
     "material": "translucent insert; opaque cassette and facade",
     "notes": "Planning envelope only: sensor centered, connector toward top. Measure actual breakout and qualify optical transmission before final printing."
   },
-  "export_tag": "v13"
+  "export_tag": "v14"
 }

@@ -1,0 +1,76 @@
+{
+  "lid_removed_for_service": true,
+  "print_fit_collisions_mm3": [],
+  "vertical_installation": {
+    "LCD": {
+      "travel_mm": 74.0,
+      "collisions_mm3": [],
+      "released_clip_collisions_mm3": [],
+      "engaged_hook_overlap_after_0_8_mm_lift_mm3": 0.712
+    },
+    "A": {
+      "travel_mm": 89.0,
+      "collisions_mm3": [],
+      "released_clip_collisions_mm3": [],
+      "engaged_hook_overlap_after_0_8_mm_lift_mm3": 0.712
+    },
+    "B": {
+      "travel_mm": 85.0,
+      "collisions_mm3": [],
+      "released_clip_collisions_mm3": [],
+      "engaged_hook_overlap_after_0_8_mm_lift_mm3": 0.712
+    }
+  },
+  "screwdriver": [
+    {
+      "screw": "J2.1",
+      "seated_collisions_mm3": [
+        [
+          "J2.1",
+          "01_Coque_facades_integrees_rails",
+          84.823
+        ]
+      ],
+      "raised_collisions_mm3": []
+    },
+    {
+      "screw": "J2.2",
+      "seated_collisions_mm3": [
+        [
+          "J2.2",
+          "01_Coque_facades_integrees_rails",
+          84.823
+        ]
+      ],
+      "raised_collisions_mm3": []
+    },
+    {
+      "screw": "J3.1",
+      "seated_collisions_mm3": [
+        [
+          "J3.1",
+          "01_Coque_facades_integrees_rails",
+          84.823
+        ]
+      ],
+      "raised_collisions_mm3": []
+    },
+    {
+      "screw": "J3.2",
+      "seated_collisions_mm3": [
+        [
+          "J3.2",
+          "01_Coque_facades_integrees_rails",
+          84.823
+        ]
+      ],
+      "raised_collisions_mm3": []
+    }
+  ],
+  "LCD_visible_surface_recess_mm": 5.9,
+  "shaft_diameter_mm": 6,
+  "shaft_length_mm": 75,
+  "handle_diameter_mm": 26,
+  "B_service_raise_mm": 40,
+  "B_rail_engagement_at_service_mm": 25
+}

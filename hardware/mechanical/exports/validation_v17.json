@@ -1,0 +1,79 @@
+{
+  "case_mm": {
+    "width": 160,
+    "depth": 150,
+    "height": 72
+  },
+  "nominal_interboard_gap_mm": 12,
+  "fit_collisions_mm3": [],
+  "vertical_insertion_collisions_mm3": {
+    "LCD": [],
+    "A": [],
+    "B": [],
+    "light": []
+  },
+  "screwdriver_collisions_mm3": {
+    "J2.1": [],
+    "J2.2": [],
+    "J3.1": [],
+    "J3.2": []
+  },
+  "JST_axial_corridor_collisions_mm3": {
+    "A_J1": [],
+    "A_J6": [],
+    "A_J7": [],
+    "B_J1": [],
+    "B_J6": [],
+    "B_J7": []
+  },
+  "clip_rotation_collisions_mm3": {
+    "Clip_A_1": [],
+    "Clip_A_2": [],
+    "Clip_B_3": [],
+    "Clip_B_4": []
+  },
+  "corner_stop_overlap_at_0_6_mm_mm3": {
+    "A": {
+      "left": 2.112,
+      "right": 2.112,
+      "front": 5.712,
+      "rear": 5.712
+    },
+    "B": {
+      "left": 2.112,
+      "right": 2.112,
+      "front": 5.712,
+      "rear": 5.712
+    }
+  },
+  "BH1750_integral_membrane_mm": 0.6,
+  "encoder_axial_insertion_collisions_mm3": [],
+  "switch_lug_clearance_collisions_mm3": [],
+  "switch_panel_web_mm": 1.4,
+  "switch_cutout_width_height_mm": [
+    13.2,
+    19.2
+  ],
+  "rear_panel_center_x_z_mm": {
+    "USB_C": [
+      86.6,
+      21
+    ],
+    "NTC": [
+      89,
+      48
+    ],
+    "SW1": [
+      114,
+      52
+    ],
+    "POWER_24V": [
+      114,
+      27
+    ],
+    "HEATER": [
+      141,
+      28
+    ]
+  }
+}

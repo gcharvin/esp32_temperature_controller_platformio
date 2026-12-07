@@ -54,6 +54,19 @@ def box(x,y,z,w,d,h):
 def cyl(x,y,z,r,length):
     return cq.Workplane(obj=cq.Solid.makeCylinder(r,length,cq.Vector(x,y,z),cq.Vector(0,1,0)))
 
+def annulus(x,y,z,outer_diameter,inner_diameter,length):
+    return cyl(x,y,z,outer_diameter/2,length).cut(cyl(x,y-.1,z,inner_diameter/2,length+.2))
+
+def dc_jack_body(port,seat):
+    x,z=port['center_x_mm'],port['center_z_mm']
+    dims=port['drawing_mm']
+    half_width=port['body_envelope_width_mm']/2
+    depth=port['inside_depth_mm']
+    housing=box(x-half_width,seat-depth,z-half_width,2*half_width,depth,2*half_width)
+    thread=cyl(x,seat,z,dims['thread_diameter']/2,dims['thread_length'])
+    mouth=cyl(x,seat-2,z,dims['plug_outer_diameter']/2,dims['thread_length']+2.1)
+    return housing.union(thread).cut(mouth)
+
 def cyl_x(x,y,z,r,length):
     return cq.Workplane(obj=cq.Solid.makeCylinder(r,length,cq.Vector(x,y,z),cq.Vector(1,0,0)))
 
@@ -153,7 +166,7 @@ def lateral_vents(shell,bare_tube):
                 cutter=fuse([box(x,y+radius,z,T+.2,length-height,height),
                              cyl_x(x,y+radius,z+radius,radius,T+.2),
                              cyl_x(x,y+length-radius,z+radius,radius,T+.2)])
-                assert _overlap(cutter,protected)<1e-5,'Vent intersects a structural guide or stop'
+                assert not protected.val().Solids() or _overlap(cutter,protected)<1e-5,'Vent intersects a structural guide or stop'
                 volume=_overlap(cutter,shell);assert abs(volume/T-(length*height-(4-math.pi)*radius**2))<1e-5
                 removed+=volume;shell=shell.cut(cutter)
                 holes.append(dict(side=side,band=band,depth_start_mm=y,z_start_mm=z,free_area_mm2=round(volume/T,3)))
@@ -272,8 +285,7 @@ def main(validate=True):
         panel=panel.cut(cyl(port['center_x_mm'],rear_y-ld-.1,port['center_z_mm'],
                             port['hole_diameter_mm']/2,front+ld+.2))
         if port.get('counterbore_diameter_mm'):
-            # Nut seats in an external recess. Keep a thin local mounting web
-            # so the short M6 jack thread can accept its washer and nut.
+            # External recess preserves thread engagement with a 3 mm panel.
             web=port['mounting_web_mm']
             assert 0<web<front
             panel=panel.cut(cyl(port['center_x_mm'],rear_y+web,port['center_z_mm'],
@@ -281,11 +293,11 @@ def main(validate=True):
             x,z=port['center_x_mm'],port['center_z_mm'];rr=port['hole_diameter_mm']/2
             assert _overlap(panel,cyl(x,rear_y-.05,z,rr-.01,front+.1))<1e-5
             assert _overlap(panel,cyl(x,rear_y+web+.01,z,port['counterbore_diameter_mm']/2-.01,front-web))<1e-5
-            annulus=cyl(x,rear_y,z,(rr+port['counterbore_diameter_mm']/2)/2,web)
-            annulus=annulus.cut(cyl(x,rear_y-.01,z,rr+.01,web+.02))
-            assert math.isclose(_overlap(panel,annulus),annulus.val().Volume(),rel_tol=1e-7)
+            web_test=annulus(x,rear_y,z,(rr+port['counterbore_diameter_mm']/2),2*(rr+.01),web)
+            assert math.isclose(_overlap(panel,web_test),web_test.val().Volume(),rel_tol=1e-7)
             dims=port['drawing_mm']
-            assert dims['thread_length']-web>=1.5+.3+.5, 'Nut, washer and thread reserve'
+            stack=web+dims.get('washer_thickness',.3)+dims.get('nut_thickness',1.5)
+            assert dims['thread_length']-stack>=.5, 'Nut, washer and thread reserve'
     RELEASED_PRINT_SHAPES['rear']=panel.cut(latch).cut(latch.mirror('YZ').translate((W,0,0))).union(latch.translate((1.5,0,0))).union(latch.mirror('YZ').translate((W-1.5,0,0)))
     panel=round_outer_panel(panel,rear_blank,'>Y')
     add('01_Shell_open_front_and_rear',shell,'shell','shell')
@@ -297,6 +309,18 @@ def main(validate=True):
         add('06_BH1750_removable_carrier',LIGHT_MOUNT['carrier'],'module','light')
         add('BH1750_MODULE_REFERENCE',LIGHT_MOUNT['pcb'],'pcb','light')
         add('BH1750_SENSOR_PACKAGE',LIGHT_MOUNT['package'],'chip','light')
+    add_electronics()
+    if validate:validate_export()
+    render_previews()
+    if validate:write_source_manifest()
+
+
+def add_electronics(bulkheads=None):
+    rear_y = D - P['rear_panel_mm']['thickness']
+    enc = LAYOUT['assembly']['encoder_center_x_y_mm']
+    encz = H - enc[1]
+    usb = P['usb_service']
+    uy, uz = usb['center_depth_mm'], usb['center_z_mm']
     # Boards and all component envelopes come from the current placement study.
     for board in LAYOUT['boards']:
         name=board['name'];is_a=name=='pcb_a_display';group='A' if is_a else 'B'
@@ -351,8 +375,19 @@ def main(validate=True):
         vector=cq.Vector(*end)-cq.Vector(*start)
         usb_segments.append(cq.Workplane(obj=cq.Solid.makeCylinder(1.5,vector.Length,cq.Vector(*start),vector.normalized())))
     add('USB_INTERNAL_DATA_CABLE_ROUTING_ONLY',fuse(usb_segments),'wire','USB',False)
-    for port in P['bulkheads']:
-        x,z=port['center_x_mm'],port['center_z_mm'];radius=port['body_diameter_mm']/2
+    for port in P['bulkheads'] if bulkheads is None else bulkheads:
+        x,z=port['center_x_mm'],port['center_z_mm']
+        if port['kind']=='PJ067B_panel_jack':
+            dims=port['drawing_mm']
+            thread=dims['thread_diameter']
+            seat=rear_y+port['mounting_web_mm']
+            add('BULKHEAD_POWER_24V_PJ067B_REFERENCE',dc_jack_body(port,rear_y),'module','rear')
+            washer=annulus(x,seat,z,dims['washer_outer_diameter'],8.4,dims['washer_thickness'])
+            nut=annulus(x,seat+dims['washer_thickness'],z,dims['nut_corner_diameter'],thread,dims['nut_thickness'])
+            add('POWER_24V_PJ067B_WASHER',washer,'metal','rear')
+            add('POWER_24V_PJ067B_NUT_ENVELOPE',nut,'metal','rear')
+            continue
+        radius=port['body_diameter_mm']/2
         if port['kind']=='PJ392_panel_jack':
             dims=port['drawing_mm'];seat=rear_y
             body=fuse([cyl(x,seat-dims['body_length'],z,radius,dims['body_length']),
@@ -389,9 +424,6 @@ def main(validate=True):
             v=cq.Vector(*end)-cq.Vector(*start)
             segments.append(cq.Workplane(obj=cq.Solid.makeCylinder(1.1,v.Length,cq.Vector(*start),v.normalized())))
         add(f'BUNDLE_AB_{i}_SCHEMATIC',fuse(segments),'wire','wire',False)
-    if validate:validate_export()
-    render_previews()
-    if validate:write_source_manifest()
 
 
 def write_source_manifest():
@@ -588,6 +620,71 @@ def verify_assembly_paths():
     return result
 
 
+def verify_dc_rear_port(port,partsdir,summary):
+    x,z=port['center_x_mm'],port['center_z_mm']
+    dims=port['drawing_mm']
+    retrofit=port['retrofit_mm']
+    thickness=P['rear_panel_mm']['thickness']
+    inner_y=D-thickness
+    panel=next(p['shape'] for p in PARTS if p['name']=='04_Rear_panel_with_latches')
+
+    # Restore the solid around the new opening, then cut the v0.13 bore.
+    plug=cyl(x,inner_y,z,port['counterbore_diameter_mm']/2+.2,thickness)
+    legacy_panel=panel.union(plug).cut(cyl(x,inner_y-.1,z,retrofit['legacy_hole_diameter']/2,thickness+.2))
+    pilot=cyl(x,inner_y,z,retrofit['pilot_diameter']/2,thickness)
+    flange=cyl(x,D,z,retrofit['flange_diameter']/2,retrofit['flange_thickness'])
+    relief=cyl(x,D+retrofit['flange_web'],z,retrofit['nut_pocket_diameter']/2,retrofit['flange_thickness'])
+    bore=cyl(x,inner_y-.1,z,port['hole_diameter_mm']/2,thickness+retrofit['flange_thickness']+.2)
+    reducer=pilot.union(flange).cut(relief).cut(bore)
+    assert reducer.val().isValid() and len(reducer.val().Solids())==1
+
+    shim_thickness=retrofit['rear_shim_thickness']
+    shim=annulus(x,inner_y-shim_thickness,z,retrofit['rear_shim_diameter'],retrofit['rear_shim_bore'],shim_thickness)
+    body=dc_jack_body(port,inner_y-shim_thickness)
+    nut_y=D+retrofit['flange_web']
+    nut=annulus(x,nut_y,z,dims['nut_corner_diameter'],dims['thread_diameter'],dims['nut_thickness'])
+    mount=[legacy_panel,reducer,shim,body,nut]
+    for i,part in enumerate(mount):
+        assert all(_overlap(part,other)<1e-5 for other in mount[i+1:]), 'DC retrofit has an interference'
+    assert _overlap(reducer.translate((0,-.05,0)),legacy_panel)>1e-3, 'Reducer flange must seat against the panel'
+    assert _overlap(shim.translate((0,.05,0)),legacy_panel)>1e-3, 'Shim must bear on the original panel'
+    for solid in translation_prisms(reducer,(0,5,0)):
+        assert _overlap(solid,legacy_panel)<1e-5, 'Reducer cannot enter from outside'
+    for solid in translation_prisms(body,(0,-dims['thread_length'],0)):
+        assert all(_overlap(solid,part)<1e-5 for part in mount[:3]), 'Jack cannot enter from inside'
+    engagement=min(dims['nut_thickness'],inner_y-shim_thickness+dims['thread_length']-nut_y)
+    assert engagement>=2*dims['thread_pitch'], 'DC retrofit nominal stack needs at least two threads'
+
+    output=partsdir/'97_DC_jack_reducer_for_v13'
+    # Keep axle vertical in the STL, with the pilot on the build plate.
+    reducer_print=reducer.translate((-x,-inner_y,-z)).rotate((0,0,0),(1,0,0),90)
+    cq.exporters.export(reducer_print,str(output.with_suffix('.step')))
+    cq.exporters.export(reducer_print,str(output.with_suffix('.stl')),tolerance=.03,angularTolerance=.15)
+    depth=port['solder_keepout_depth_mm']
+    diameter=port['solder_keepout_diameter_mm']
+    corridor=cyl(x,inner_y-depth,z,diameter/2,depth)
+    for other in PARTS:
+        if other['physical'] and not other['name'].startswith(('BULKHEAD_POWER_24V','POWER_24V_PJ067B')):
+            overlap=_overlap(corridor,other['shape'])
+            if overlap>1e-4:
+                summary['collisions_mm3'].append(['PJ067B_solder_corridor',other['name'],round(overlap,5)])
+    for part in (body,shim,reducer,nut):
+        for sweep in translation_prisms(part,(0,50,0)):
+            for other in PARTS:
+                if other['physical'] and other['group']!='rear':
+                    assert _overlap(sweep,other['shape'])<1e-4, ('DC retrofit panel removal',other['name'])
+    summary['rear_power_jack_review']={
+        'source':port['dimension_source'],
+        'solder_corridor_diameter_mm':diameter,'solder_corridor_depth_mm':depth,
+        'rear_depth_beyond_jack_envelope_mm':round(depth-port['inside_depth_mm'],2),
+        'retrofit_rear_depth_beyond_jack_envelope_mm':round(depth-port['inside_depth_mm']-shim_thickness,2),
+        'new_thread_reserve_mm':round(dims['thread_length']-port['mounting_web_mm']-dims['washer_thickness']-dims['nut_thickness'],2),
+        'retrofit_nominal_nut_engagement_mm':round(engagement,2),
+        'retrofit_reducer_file':output.with_suffix('.stl').name,
+        'retrofit_insertion_and_panel_removal_verified':True,
+        'physical_fit_verified':False}
+
+
 def validate_export():
     assembled=cq.Assembly(name='Laboratory_controller_fit_study_'+TAG)
     exploded=cq.Assembly(name='Exploded_fit_study_'+TAG)
@@ -610,6 +707,9 @@ def validate_export():
              'coordinates':'x left-right, y front-rear, z bottom-top (mm)',
              'case_mm':P['case_mm'],'bulkheads':P['bulkheads'],'usb_service':P['usb_service'],'retention':P['retention'],
              'USB_electrical_VBUS_isolation_verified':False,'frame_clip_checks':FRAME_CHECKS,'ventilation':VENT_CHECKS}
+    for port in P['bulkheads']:
+        if port['kind']=='PJ067B_panel_jack':
+            verify_dc_rear_port(port,partsdir,summary)
     for part in PARTS:
         s=part['shape'];name=part['name'];vol=s.val().Volume()
         assert vol>0 and s.val().isValid(),name
@@ -775,7 +875,7 @@ def render_previews():
             for port in P['bulkheads']:
                 renderer.SetWorldPoint(port['center_x_mm'],D+port['outside_depth_mm'],port['center_z_mm'],1)
                 renderer.WorldToDisplay();px,py,_=renderer.GetDisplayPoint()
-                label={'POWER_24V':'ENTREE 24 V','HEATER':'CHAUFFAGE','NTC_PROBE':'SONDE 2 CONTACTS'}[port['name']]
+                label={'POWER_24V':'ENTREE 24 V - JACK DC','HEATER':'CHAUFFAGE','NTC_PROBE':'SONDE 2 CONTACTS'}[port['name']]
                 draw.text((px-85,1100-py-90),label,font=small,fill='#18313e')
         im.save(file)
     print('Rendered actual CAD geometry previews.')
