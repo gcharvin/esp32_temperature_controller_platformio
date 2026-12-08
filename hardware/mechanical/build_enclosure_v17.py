@@ -40,16 +40,37 @@ def z_cylinder(x, y, z, radius, length):
 
 
 def clip_lid(shell, lid):
-    for y in (22, 126):
-        arm = box(3.55,y,HEIGHT-15,1.35,7,12.5)
-        hook = (cq.Workplane('XZ',origin=(0,y+7,HEIGHT-100))
+    arm_width = 7
+    arm_thickness = 1.6
+    hook_width = 7
+    arm_x = 3.55
+    arm_top = HEIGHT-WALL
+    latches = []
+    for y in (22,126):
+        arm = box(arm_x,y,HEIGHT-15,arm_thickness,arm_width,12.5)
+        hook = (cq.Workplane('XZ',origin=(0,y+hook_width,HEIGHT-100))
                 .polyline([(3.7,85),(1.9,87.6),(1.9,89),(3.7,89)])
-                .close().extrude(7))
-        clip = arm.union(hook)
-        window = box(-.1,y-.3,HEIGHT-15.3,WALL+.2,7.6,4.65)
-        lid = fuse([lid,clip,clip.mirror('YZ',(WIDTH/2,0,0))])
-        shell = shell.cut(window).cut(window.mirror('YZ',(WIDTH/2,0,0)))
-    return shell, lid
+                .close().extrude(hook_width))
+        # Taper the inside of the root into the lid to spread the load
+        # while keeping the free section thin enough to deflect.
+        inner_x = arm_x+arm_thickness
+        root = (cq.Workplane('XZ',origin=(0,y+arm_width,0))
+                .polyline([(inner_x-.2,arm_top-2.2),(inner_x+1.4,arm_top+.2),
+                           (inner_x-.2,arm_top+.2)])
+                .close().extrude(arm_width))
+        clip = fuse([arm,hook,root])
+        pivot = (arm_x+arm_thickness/2,y,arm_top)
+        released = [shape.rotate(pivot,(pivot[0],y+1,arm_top),-10)
+                    for shape in (arm,hook,root)]
+        window = box(-.1,y-.3,HEIGHT-15.3,WALL+.2,hook_width+.6,4.65)
+        mirror_plane = (WIDTH/2,0,0)
+        right_clip = clip.mirror('YZ',mirror_plane)
+        lid = fuse([lid,clip,right_clip])
+        shell = shell.cut(window).cut(window.mirror('YZ',mirror_plane))
+        right_released = [shape.mirror('YZ',mirror_plane) for shape in released]
+        latches.extend([(clip,released),(right_clip,right_released)])
+    return shell, lid, latches
+
 
 
 def vent_walls(shell):
@@ -180,7 +201,7 @@ def build():
     shell = shell.cut(box(WALL,WALL,WALL,WIDTH-2*WALL,DEPTH-2*WALL,HEIGHT))
     lid = box(0,0,HEIGHT-WALL,WIDTH,DEPTH,WALL).edges('|Z').fillet(4)
     shell = vent_walls(shell)
-    shell, lid = clip_lid(shell, lid)
+    shell, lid, lid_latches = clip_lid(shell, lid)
 
     win = P['lcd_window_mm']
     wx = win['center_x']-win['width']/2
@@ -244,10 +265,10 @@ def build():
                    for name,shape,color,group in printed]
     for key in ('pcb','package'):
         parts.append(dict(name='BH1750_'+key,shape=sensor[key],color=base.COLORS['pcb'],group='light',physical=True))
-    return print_parts, parts, clips
+    return print_parts, parts, clips, lid_latches
 
 
-def validate(print_parts, parts, clips):
+def validate(print_parts, parts, clips, lid_latches):
     hardware = print_parts+parts
     fit = contacts(print_parts,hardware)
     fit += contacts([p for p in parts if p['group']=='A'],[p for p in parts if p['group']=='B'])
@@ -357,8 +378,19 @@ def validate(print_parts, parts, clips):
     enc_x, enc_y = LAYOUT['assembly']['encoder_center_x_y_mm']
     bushing = cyl(enc_x,-.05,base.H-enc_y-LCD_DROP,3.5,WALL+.1)
     assert _overlap(bushing,print_parts[0]['shape'])<1e-5, 'M7 bushing must pass through facade'
+    lid_latch_obstacles = [p for p in hardware if p['group']!='lid']
+    lid_snap = {}
+    for index, (engaged, released) in enumerate(lid_latches,1):
+        name = f'lid_latch_{index}'
+        sweep = [dict(name=name,shape=shape) for solid in released
+                 for shape in base.translation_prisms(solid,(0,0,15))]
+        overlap = _overlap(engaged.translate((0,0,.7)),shell)
+        assert overlap > .1, f'{name} must hold against the window rim'
+        lid_snap[name] = dict(released_vertical_sweep_collisions_mm3=contacts(sweep,lid_latch_obstacles),
+                              engaged_window_overlap_at_0_7_mm_lift_mm3=round(overlap,3))
     report = dict(case_mm=dict(width=WIDTH,depth=DEPTH,height=HEIGHT),
                   nominal_interboard_gap_mm=12, fit_collisions_mm3=fit,
+                  lid_latch_checks=lid_snap,
                   vertical_insertion_collisions_mm3=stages, screwdriver_collisions_mm3=service,
                   JST_axial_corridor_collisions_mm3=plugs, clip_rotation_collisions_mm3=rotation,
                   corner_stop_overlap_at_0_6_mm_mm3=planar_stops,
@@ -400,6 +432,7 @@ def export(print_parts, parts, tools, clips):
     open_parts = [p for p in print_parts+parts if p['group']!='lid']
     preview('preview_v17_open.png',open_parts,(235,300,330),(81,77,30))
     preview('preview_v17_closed.png',print_parts+parts,(245,-220,165),(81,77,33))
+    preview('preview_v17_lid_clips.png',[print_parts[1]],(235,-190,10),(80,75,64))
     preview('preview_v17_rear.png',print_parts+parts,(179,400,137),(82,135,35))
     sensor_crop = box(110.5,0,0,31,14,69)
     local_shell = dict(print_parts[0],shape=print_parts[0]['shape'].intersect(sensor_crop))
@@ -417,8 +450,8 @@ def export(print_parts, parts, tools, clips):
 
 
 if __name__=='__main__':
-    printed, components, clips = build()
-    results, tools = validate(printed, components, clips)
+    printed, components, clips, lid_latches = build()
+    results, tools = validate(printed, components, clips, lid_latches)
     (OUT/'validation_v17.json').write_text(json.dumps(results,indent=2)+'\n',encoding='utf-8')
     assert not results['fit_collisions_mm3'], results
     assert not any(results['vertical_insertion_collisions_mm3'].values()), results
@@ -427,4 +460,6 @@ if __name__=='__main__':
     assert not any(results['clip_rotation_collisions_mm3'].values()), results
     assert not results['encoder_axial_insertion_collisions_mm3'], results
     assert not results['switch_lug_clearance_collisions_mm3'], results
+    assert not any(check['released_vertical_sweep_collisions_mm3']
+                   for check in results['lid_latch_checks'].values()), results
     export(printed,components,tools,clips)

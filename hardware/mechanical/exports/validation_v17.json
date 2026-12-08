@@ -6,6 +6,24 @@
   },
   "nominal_interboard_gap_mm": 12,
   "fit_collisions_mm3": [],
+  "lid_latch_checks": {
+    "lid_latch_1": {
+      "released_vertical_sweep_collisions_mm3": [],
+      "engaged_window_overlap_at_0_7_mm_lift_mm3": 2.695
+    },
+    "lid_latch_2": {
+      "released_vertical_sweep_collisions_mm3": [],
+      "engaged_window_overlap_at_0_7_mm_lift_mm3": 2.695
+    },
+    "lid_latch_3": {
+      "released_vertical_sweep_collisions_mm3": [],
+      "engaged_window_overlap_at_0_7_mm_lift_mm3": 2.695
+    },
+    "lid_latch_4": {
+      "released_vertical_sweep_collisions_mm3": [],
+      "engaged_window_overlap_at_0_7_mm_lift_mm3": 2.695
+    }
+  },
   "vertical_insertion_collisions_mm3": {
     "LCD": [],
     "A": [],

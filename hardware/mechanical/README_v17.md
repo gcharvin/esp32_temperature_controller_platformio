@@ -4,6 +4,10 @@ Dimensions de la coque fermée, hors boutons et prises, 160 × 150 × 72 mm (lar
 
 Le LCD conserve le rebord en retrait, ses guides dégagés côté écran et les butées sous le couvercle. Chaque carte horizontale repose sur quatre sièges et se retient par deux clips pivotants sur des axes intégrés à la coque. Imprimer quatre exemplaires du clip, puis les emboîter latéralement sur leurs axes. Faire tourner les clips d’un quart de tour pour libérer la carte. Deux coins en L par PCB limitent le mouvement dans le plan, avec 0,30 mm de jeu latéral nominal et 0,25 mm aux extrémités. Les mâchoires des clips ont des bouts carrés d’environ 1,44 mm de largeur et 2,6 mm d’épaisseur. Leur emboîtement et la tenue en position sont à vérifier sur la pièce imprimée. Les ouïes restent verticales et le couvercle est clipsé. La rallonge USB-C de panneau débouche à l’arrière, avec les prises 24 V, chauffage et sonde. Son corps se place dans le dégagement entre les PCB. Vérifier la longueur et le rayon de courbure de la rallonge jusqu’à la DevKit sur le prototype.
 
+## Clips du couvercle
+
+Les quatre bras font 7 mm de large. Leur partie flexible passe de 1,35 à 1,60 mm d’épaisseur et s’évase progressivement jusqu’à environ 2,9 mm au raccord avec le plateau. Les crochets font 7 mm de large et reprennent les ouvertures de la coque v0.17 déjà imprimée. En CAO, chaque crochet engagé bute sur le bord de son ouverture quand on soulève le couvercle. Un contrôle géométrique avec les bras écartés vérifie le passage vertical. L’effort d’enclenchement et la tenue aux cycles restent à vérifier sur la pièce imprimée.
+
 ## Capteur BH1750
 
 Le PCB descend directement dans deux glissières épaisses, solidaires de la façade et prolongées jusqu’au fond pour démarrer sur une base continue à l’impression. Les glissières ont des butées basses et deux plots sous le couvercle limitent la remontée. Un évidement borgne laisse une membrane intégrale de 0,6 mm. Mesurer la réponse du BH1750 derrière le filament choisi, notamment avec une coque sombre ou opaque. Le contrôle CAO couvre le PCB et le boîtier du capteur, avec le connecteur débranché.
