@@ -109,6 +109,55 @@ la DevKit via un interposeur de sélection, ou changer de DevKit documentée.
 Source sur le composant, sans prétendre documenter la DevKit :
 [WCH, CH340](https://www.wch-ic.com/downloads/CH340DS1_PDF.html).
 
+### Prochaine révision de la carte A — alimentation USB-C autonome
+
+Prévoir un mode dans lequel l’USB-C alimente toute la carte A avec B
+débranchée. Le rail 5 V de A doit alors alimenter la DevKit et le régulateur
+3,3 V des périphériques locaux, dont l’écran et le BH1750.
+
+Prévoir une sélection entre deux entrées distinctes, le 5 V USB (VBUS) et le
+5 V reçu de B sur A/J1, avec blocage des retours de courant vers les deux
+sources. Le connecteur USB-C de la DevKit actuelle ne donne pas accès à son
+VBUS séparément sur A. La réalisation devra prévoir cet accès ou une interface
+USB-C sur A, tout en conservant la programmation et la liaison série.
+
+Vérifier le démarrage de A avec chaque source seule, le comportement en
+présence des deux sources et à leur retrait, ainsi que l’absence de
+rétroalimentation vers le port USB ou une carte B éteinte. Valider le budget
+de courant USB avec l’écran allumé et le Wi-Fi actif. Le firmware devra
+permettre d’utiliser l’interface avec B absente et signaler son absence.
+
+### Mise à jour du firmware boîtier fermé
+
+L’appareil doit rester alimenté par l’entrée centrale de B et les
+périphériques doivent rester connectés pendant la mise à jour. L’accès
+latéral doit permettre le flash de secours et la console série sans ouvrir
+le boîtier ni manipuler JP1. Pour le prototype actuel, essayer un interposeur
+USB qui sépare VBUS sur chaque DevKit retenue, avec le 5 V central actif,
+puis vérifier l’énumération, la console et le flash. Intégrer à la prochaine
+carte A la gestion des deux sources décrite ci-dessus.
+
+- **Mise à jour courante par Wi-Fi.** Utiliser les événements OTA d’ESPHome
+  pour couper PWM et ENABLE, réveiller le LCD et afficher `Mise a jour en cours`
+  avec progression, puis afficher le résultat. Écrire au LCD directement
+  depuis les événements OTA, car le cycle normal d’affichage peut être
+  suspendu pendant le transfert. Garder la chauffe inhibée au redémarrage
+  jusqu’à la validation des entrées et de la sonde.
+- **Mise à jour par USB.** Si l’application répond, lui faire couper PWM et
+  ENABLE et afficher le message fixe avant de prendre le port série pour
+  le flash. Vérifier que le LCD alimenté par B conserve ce message pendant
+  le reset et le transfert. Le pourcentage reste côté PC pendant que
+  l’ESP32 exécute son chargeur ROM. Si l’application est inaccessible,
+  garder le flash de récupération disponible.
+- **Essai de réception.** Boîtier fermé, vérifier une mise à jour complète
+  et un transfert interrompu, la reconnexion de la console, la continuité
+  de l’alimentation du LCD et l’absence d’activation de la sortie de
+  chauffe pendant les resets. Vérifier l’affichage du résultat avant
+  autorisation de la commande de chauffe.
+
+Références : [événements OTA d’ESPHome](https://esphome.io/components/ota/#ota-automations)
+et [démarrage du chargeur série ESP32](https://docs.espressif.com/projects/esptool/en/latest/esp32/advanced-topics/boot-mode-selection.html#automatic-bootloader).
+
 ## Pic de démarrage du buck
 
 Le pic nominal simulé de B est de 4,88 A. La fiche Bourns de L1 annonce à

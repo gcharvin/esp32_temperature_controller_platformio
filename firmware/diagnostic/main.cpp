@@ -5,16 +5,18 @@
 #include <WebServer.h>
 #include <esp_arduino_version.h>
 #include <math.h>
-#include "BenchPolicy.h"
+#include "BenchAdc.h"
+#include "BenchLcd.h"
 
 namespace {
 WebServer web(80);
-constexpr uint8_t adsAddress = 0x49, tmpAddress = 0x48, bhAddress = 0x23;
+bench::BenchLcd lcd;
+constexpr uint8_t tmpAddress = 0x48, bhAddress = 0x23;
 constexpr uint8_t pwmChannel = 0;
-bool adsPresent = false, tmpPresent = false, bhPresent = false, lcdReady = false;
+bool adsPresent = false, tmpPresent = false, bhPresent = false;
 bool adcValid = false, tmpValid = false, lightValid = false, probe = false, pwmReady = false;
-bool adcPending = false, backlight = true;
-uint8_t lcdAddress = 0, probePercent = 0;
+bool adcPending = false;
+uint8_t probePercent = 0;
 uint32_t adcStarted = 0, lastSample = 0, lastActivity = 0, probeStarted = 0;
 int32_t adcRaw = 0, encoderTicks = 0;
 float adcMv = NAN, ambientC = NAN, lux = NAN;
@@ -45,45 +47,12 @@ bool writeByte(uint8_t address, uint8_t value) {
     Wire.beginTransmission(address); Wire.write(value);
     return Wire.endTransmission() == 0;
 }
-bool writeRegister(uint8_t address, uint8_t reg, uint16_t value) {
-    Wire.beginTransmission(address); Wire.write(reg);
-    Wire.write(uint8_t(value >> 8)); Wire.write(uint8_t(value));
-    return Wire.endTransmission() == 0;
-}
-bool readRegister(uint8_t address, uint8_t reg, uint16_t &value) {
-    Wire.beginTransmission(address); Wire.write(reg);
-    if (Wire.endTransmission(false) != 0) return false;
-    if (Wire.requestFrom(address, uint8_t(2)) != 2) return false;
-    value = uint16_t(Wire.read()) << 8; value |= uint8_t(Wire.read());
-    return true;
-}
-void lcdNibble(uint8_t upper, bool data) {
-    const uint8_t value = (upper & 0xf0) | (data ? 1 : 0) | (backlight ? 8 : 0);
-    writeByte(lcdAddress, value); writeByte(lcdAddress, value | 4);
-    delayMicroseconds(1); writeByte(lcdAddress, value); delayMicroseconds(40);
-}
-void lcdByte(uint8_t value, bool data = false) {
-    lcdNibble(value, data); lcdNibble(uint8_t(value << 4), data);
-}
-void lcdLine(uint8_t row, const String &text) {
-    const uint8_t offsets[] = {0x00, 0x40, 0x14, 0x54};
-    lcdByte(0x80 | offsets[row]);
-    for (uint8_t i = 0; i < 20; ++i) lcdByte(i < text.length() ? text[i] : ' ', true);
-}
 void discover() {
     stopProbe(); adcPending = false;
-    adsPresent = ack(adsAddress); tmpPresent = ack(tmpAddress); bhPresent = ack(bhAddress);
+    adsPresent = ack(bench::adsAddress); tmpPresent = ack(tmpAddress); bhPresent = ack(bhAddress);
     adcValid = tmpValid = lightValid = false;
     if (bhPresent) { writeByte(bhAddress, 0x01); writeByte(bhAddress, 0x10); }
-    // Freenove PCF8574 mapping: P0 RS, P1 RW, P2 E, P3 backlight, P4..7 data.
-    lcdAddress = ack(0x27) ? 0x27 : ack(0x3f) ? 0x3f : 0;
-    lcdReady = lcdAddress != 0;
-    if (lcdReady) {
-        delay(50); lcdNibble(0x30, false); delay(5);
-        lcdNibble(0x30, false); delay(1); lcdNibble(0x30, false);
-        lcdNibble(0x20, false); lcdByte(0x28); lcdByte(0x0c);
-        lcdByte(0x01); delay(2); lcdByte(0x06);
-    }
+    lcd.begin();
     lastSample = millis();
 }
 void scan() {
@@ -107,25 +76,23 @@ String status() {
     s += ",\"adc_raw\":" + String(adcRaw) + ",\"adc_mV\":" + numberOrNull(adcMv, adcValid);
     s += ",\"ambient_C\":" + numberOrNull(ambientC, tmpValid);
     s += ",\"illuminance_lx\":" + numberOrNull(lux, lightValid);
-    s += ",\"lcd_address\":" + String(lcdAddress);
+    s += ",\"lcd_address\":" + String(lcd.address());
     s += ",\"probe_pwm_percent\":" + String(probe ? probePercent : 0) + "}";
     return s;
 }
 void sample() {
     const uint32_t now = millis();
-    if (adcPending && uint32_t(now - adcStarted) >= 12) {
-        uint16_t config = 0, raw = 0;
-        // Require OS ready and the expected conversion configuration.
-        adcValid = readRegister(adsAddress, 1, config) && (config & 0x8000) &&
-                   (config & 0x7fff) == 0x4383 && readRegister(adsAddress, 0, raw);
-        if (adcValid) { adcRaw = bench::signedAdc(raw); adcMv = adcRaw * 0.125f; }
+    if (adcPending && uint32_t(now - adcStarted) >= bench::adcConversionMs) {
+        uint16_t raw = 0;
+        adcValid = bench::readAdc(raw);
+        if (adcValid) { adcRaw = bench::signedAdc(raw); adcMv = bench::adcMillivolts(raw); }
         else adcMv = NAN;
         adcPending = false;
     }
     if (uint32_t(now - lastSample) < 1000) return;
     lastSample = now;
     uint16_t raw = 0;
-    tmpValid = tmpPresent && readRegister(tmpAddress, 0, raw);
+    tmpValid = tmpPresent && bench::readRegister(tmpAddress, 0, raw);
     if (tmpValid) ambientC = bench::signedAdc(raw) / 128.0f;
     lightValid = false;
     if (bhPresent && Wire.requestFrom(bhAddress, uint8_t(2)) == 2) {
@@ -135,13 +102,13 @@ void sample() {
     // ADS1115: AIN0/GND, +/-4.096V range, single shot,128SPS, comparator disabled.
     // FAULT_N is therefore a raw input observation, not an enabled ADC trip.
     adcValid = false;
-    adcPending = adsPresent && writeRegister(adsAddress, 1, 0xc383);
+    adcPending = adsPresent && bench::startAdc();
     adcStarted = now;
-    if (lcdReady) {
-        lcdLine(0, "LAB DIAG - HEAT OFF");
-        lcdLine(1, isfinite(adcMv) ? "ADC0 " + String(adcMv, 1) + " mV" : "ADC0 not measured");
-        lcdLine(2, tmpValid ? "TMP " + String(ambientC, 2) + " C" : "TMP117 absent/error");
-        lcdLine(3, "Enc " + String(encoderTicks) + (digitalRead(bench::encoderButton) == LOW ? " BTN" : ""));
+    if (lcd.address() || lcd.begin()) {
+        lcd.line(0, "LAB DIAG - HEAT OFF");
+        lcd.line(1, isfinite(adcMv) ? "ADC0 " + String(adcMv, 1) + " mV" : "ADC0 not measured");
+        lcd.line(2, tmpValid ? "TMP " + String(ambientC, 2) + " C" : "TMP117 absent/error");
+        lcd.line(3, "Enc " + String(encoderTicks) + (digitalRead(bench::encoderButton) == LOW ? " BTN" : ""));
     }
 }
 void userInput() {
@@ -151,12 +118,12 @@ void userInput() {
     const int8_t step = transitions[(previousEncoder << 2) | state];
     encoderTicks += step; previousEncoder = state;
     if (step || (button && !previousButton)) {
-        lastActivity = millis(); backlight = true;
-        if (lcdReady) writeByte(lcdAddress, 8);
+        lastActivity = millis();
+        lcd.setBacklight(true);
     }
     previousButton = button;
-    if (backlight && uint32_t(millis() - lastActivity) >= 60000) {
-        backlight = false; if (lcdReady) writeByte(lcdAddress, 0);
+    if (lcd.backlight() && uint32_t(millis() - lastActivity) >= 60000) {
+        lcd.setBacklight(false);
     }
 }
 void serialCommand() {
