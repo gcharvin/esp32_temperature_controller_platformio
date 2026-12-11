@@ -65,37 +65,90 @@ point de départ à ajuster aux relevés du montage.
 
 - Vérifier à vide après flash, avec le chauffage débranché. Laisser JP1
   retiré et l’USB branché pour la console. Rétablir le 24 V de B et vérifier
-  que la température est visible et la LED HEAT éteinte au repos.
+  que la température est visible. Choisir **Arrêter PID** et vérifier que
+  le PWM revient à zéro et que la LED HEAT s’éteint.
 - Après une coupure du 24 V avec l’USB encore alimenté, le firmware
   réinitialise le LCD dès que le bus I²C répond de nouveau.
-- Maintenir le bouton pour demander la chauffe. Le PWM à 500 Hz est
-  plafonné à **9,8 %**, soit environ **5,65 W de moyenne maximale** dans
-  la paire de 10 Ω sous 24 V. Relâcher pour arrêter. Un essai se termine
-  automatiquement après **45 s** et demande un nouvel appui.
-- Vérifier l’arrêt au relâchement, à la perte de la NTC, sur mesure
-  périmée ou à **35 °C** sur la sonde. Pour l’essai sur charge, fixer la
-  NTC sur le dissipateur près d’une MP850, travailler hors boîtier et
-  garder la coupure de l’alimentation accessible.
+- Sur une installation neuve, la chauffe démarre automatiquement au
+  démarrage de l’ESP32, y compris après un flash, si la sonde est valide
+  et sous la limite. Pour les essais à vide, débrancher le chauffage avant
+  de démarrer. Le PWM à 500 Hz reste plafonné à **9,8 %**, soit environ
+  **5,65 W** dans la paire de 10 Ω sous 24 V. Choisir **Arrêter PID** ou
+  faire un appui long à l’accueil pour couper la commande.
+- Vérifier l’arrêt depuis le menu, à la perte de la NTC, sur mesure
+  périmée ou lorsque la NTC atteint la **température maximale réglée**.
+  Pour l’essai sur charge, fixer la NTC sur le dissipateur près d’une MP850,
+  travailler hors boîtier et garder la coupure de l’alimentation accessible.
 
 La tension d’excitation et la courbe NTC restent à étalonner. Le seuil
 logiciel correspond à la température mesurée par la sonde et ne remplace
 pas une coupure thermique indépendante pour l’utilisation prolongée.
 
-### Essais sur le prototype du 10 décembre 2026
+### Essais sur le prototype
 
-Avec le 24 V sur B, JP1 retiré et l’USB sur COM4, un appui a produit une
+Le 10 décembre 2026, sur la version à appui maintenu, avec le 24 V sur B,
+JP1 retiré et l’USB sur COM4, un appui a produit une
 demande de 9,8 % à 24,5 °C pour une consigne de 30 °C. La demande est
 revenue à zéro au relâchement. L’essai de 45 s a également été confirmé
 au banc. Le flash du correctif LCD a réussi avec le 24 V maintenu et la
 chauffe au repos. Après coupure et retour du 24 V, l’écran est redevenu
 lisible sans redémarrage manuel de l’ESP32.
 
-### Réglages à ajouter
+Le 11 décembre 2026, après flash de la version à démarrage automatique
+sur COM4, le PID était actif avec une consigne de 30,0 °C et une commande
+de 9,8 %. La température NTC est passée de 22,34 à 22,55 °C pendant le relevé.
 
-- Régler la consigne à l’encodeur et afficher la valeur choisie sur le LCD.
-- Ajouter un menu pour consulter et modifier **Kp**, **Ki** et **Kd**.
-- Ajouter le réglage de **R25**, la résistance nominale de la NTC à 25 °C,
-  initialisée à **15 kΩ**.
+### Écran et navigation
+
+L’écran d’accueil affiche la température mesurée par la NTC, la consigne
+(`C`), le rapport cyclique PWM commandé et la température du TMP117 s’il
+répond. La dernière ligne indique l’action du clic ou l’état de la chauffe.
+
+- Depuis l’accueil, un clic ouvre **Menu**. Sélectionner **Consigne**,
+  **Démarrer PID / Arrêter PID**, **Paramètres**, **Calibration NTC**,
+  **Diagnostic** ou **Retour** en tournant l’encodeur, puis cliquer.
+- Pour régler la consigne directement, tourner à l’accueil jusqu’à voir
+  **Clic: consigne**, puis cliquer. Tourner dans l’autre sens remet
+  **Clic: menu**. La sélection seule ne change pas la température.
+- Dans **Paramètres**, régler **Enable chauffe**, Kp, Ki, Kd, R25 ou la
+  température maximale. Choisir OFF coupe la chauffe immédiatement et la
+  laisse désactivée après redémarrage. Choisir ON autorise et demande un
+  démarrage si les conditions de chauffe sont réunies.
+  Dans **Calibration NTC**, régler manuellement R25 et le coefficient β.
+  La tension brute ADC0 est affichée pendant l’édition de ces coefficients.
+- Pour modifier une valeur, tourner dans son écran puis cliquer pour
+  valider. Un appui long annule l’édition. Dans une liste, **Retour** ou
+  un appui long remonte d’un niveau.
+- **Démarrer PID** et **Arrêter PID** se valident par un clic. Le mode
+  Marche maintient la consigne jusqu’à l’arrêt manuel ou à un défaut.
+  **Arrêter PID** arrête la session en cours. **Enable chauffe → OFF**
+  désactive aussi le prochain démarrage automatique. Les autres réglages
+  se modifient quand le PID est arrêté. Un appui long à l’accueil arrête
+  le PID, et dans les menus il sert à revenir.
+
+La température maximale démarre à **40 °C**, réglable de **10 à 40 °C** dans
+cette version de banc. La consigne est réglable par pas de **0,5 °C** et reste
+au moins **1 °C** sous la limite. Abaisser la limite ajuste la consigne si
+nécessaire. Quand la NTC atteint la limite, le PID s’arrête. Après un défaut
+ou une perte du 24 V détectée alors que l’ESP32 reste alimenté par l’USB,
+choisir de nouveau **Démarrer PID** quand la mesure est valide et sous la
+limite. Le démarrage automatique se joue au démarrage de l’ESP32.
+
+**Diagnostic** distingue une entrée NTC ouverte, un court-circuit, une
+mesure hors plage et un ADC de B indisponible. Une entrée ouverte peut
+aussi correspondre à un câble coupé. La présence de la charge est affichée
+**non vérifiée** : B ne mesure pas le courant de chauffage. Le pourcentage
+PWM décrit la commande, et la LED HEAT suit cette commande.
+
+Les réglages validés sont mémorisés dans la flash de l’ESP32. Les valeurs
+initiales sont **ON**, une consigne de **30 °C**, Kp à **3**, Ki à **0,15**,
+Kd à **0**, R25 à **15 kΩ**, β à **3920 K** et une limite de **40 °C**.
+La calibration s’applique à la mesure affichée et au seuil logiciel. Faire
+les premiers essais de menu et de coupure chauffage débranché.
+
+`BenchDisplay.h` gère le LCD et l’encodeur. `BenchHeat.cpp` gère la
+mesure de B, le PID et la coupure de la chauffe. `pid_bench.cpp` relie
+les deux modules et lit séparément le TMP117 optionnel de A.
 
 ## Compiler et installer ultérieurement
 

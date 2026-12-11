@@ -3,7 +3,7 @@
 #include <math.h>
 #include "BenchAdc.h"
 #include "BenchLcd.h"
-#include "BenchNtc.h"
+#include "../temperature/Ntc.h"
 
 namespace {
 bench::BenchLcd lcd;
@@ -70,7 +70,7 @@ void sampleNtc(uint32_t now) {
     }
 
     const float millivolts = bench::adcMillivolts(raw);
-    const float celsius = bench::ntcCelsius(millivolts);
+    const float celsius = temperature::ntcCelsius(millivolts);
     if (!isfinite(celsius)) {
         Serial.printf("%lu ms ADC0=%.1f mV NTC=out of range\n", (unsigned long)now, millivolts);
         showNtc(now, millivolts);
