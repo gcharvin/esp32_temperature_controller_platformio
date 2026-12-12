@@ -35,7 +35,9 @@ void handleSerialLine(const char *line, void (*extraCommand)(const char *)) {
             const timeval timestamp = {seconds, 0};
             settimeofday(&timestamp, nullptr);
         }
-    } else if (line[0] == '{') extraCommand(line);
+    } else if (line[0] == '{' || strcmp(line, "FLASH PREPARE") == 0) {
+        extraCommand(line);
+    }
 }
 
 String macAddress(esp_mac_type_t interface) {
@@ -103,6 +105,8 @@ void serviceSerial(void (*extraCommand)(const char *)) {
         }
     }
 }
+
+bool acquisitionProgramRunning() { return programRunning; }
 
 NetworkStatus readNetworkStatus() {
     NetworkStatus state;

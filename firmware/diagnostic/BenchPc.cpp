@@ -228,6 +228,8 @@ void clearPcTarget() {
     target = NAN;
 }
 
+bool pcAcquisitionActive() { return owner[0] != 0; }
+
 float effectivePcTarget(float configured) {
     return isfinite(target) ? target : configured;
 }

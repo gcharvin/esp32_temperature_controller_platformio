@@ -67,6 +67,29 @@ public:
 
     void setBacklight(bool enabled) { lcd_.setBacklight(enabled); }
 
+    bool showFlashing() {
+        lcd_.setBacklight(true);
+        return showSystemPage("Flashing...", "Don't turn off", "the device", "");
+    }
+
+    bool showSystemPage(const String &first, const String &second,
+                        const String &third, const String &fourth) {
+        if (!ensureLcd()) return false;
+        lcd_.line(0, first);
+        lcd_.line(1, second);
+        lcd_.line(2, third);
+        lcd_.line(3, fourth);
+        for (auto &row : shownRows_) row.remove(0);
+        dirty_ = true;
+        return lcd_.address() != 0;
+    }
+
+    void resumeAfterFlash(bool backlight) {
+        lcd_.invalidate();
+        lcd_.setBacklight(backlight);
+        dirty_ = true;
+    }
+
     bool takeRestoreGains() {
         const bool requested = restoreGains_;
         restoreGains_ = false;
@@ -97,11 +120,7 @@ public:
         displayedAt_ = now;
         displayedMessage_ = heat.message;
         dirty_ = false;
-        if (!lcd_.address()) {
-            for (auto &row : shownRows_) row.remove(0);
-            constexpr uint8_t backslashGlyph[8] = {0, 0x10, 0x08, 0x04, 0x02, 0x01, 0, 0};
-            if (!lcd_.begin() || !lcd_.defineGlyph(backslashSlot, backslashGlyph)) return;
-        }
+        if (!ensureLcd()) return;
 
         switch (page()) {
             case Page::Home:
@@ -214,6 +233,13 @@ private:
     portMUX_TYPE encoderLock_ = portMUX_INITIALIZER_UNLOCKED;
     uint8_t previousEncoder_ = 0;
     int edges_ = 0;
+
+    bool ensureLcd() {
+        if (lcd_.address()) return true;
+        for (auto &row : shownRows_) row.remove(0);
+        constexpr uint8_t backslashGlyph[8] = {0, 0x10, 0x08, 0x04, 0x02, 0x01, 0, 0};
+        return lcd_.begin() && lcd_.defineGlyph(backslashSlot, backslashGlyph);
+    }
 
     void writeLine(uint8_t row, const String &value) {
         String text = value.substring(0, 20);

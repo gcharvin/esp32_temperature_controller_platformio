@@ -13,15 +13,16 @@ struct HeatStatus {
     float requestedPercent = 0;
     const char *message = "Stopped";
     bool running = false;
+    const char *blockingFault = nullptr;
     bool trialActive = false;
     const char *trialMessage = nullptr;
     ProbeState probe = ProbeState::Unavailable;
 };
 
-void beginHeat();
+bool beginHeat();
 void commandHeat(HeatCommand command);
 bool serviceHeat(uint32_t now);
-void sampleHeat(uint32_t now, const temperature::Settings &settings);
+void sampleHeat(uint32_t now, const temperature::Settings &settings, bool logSample = true);
 void applyHeat();
 void pauseHeatOutput();
 const HeatStatus &heatStatus();

@@ -98,6 +98,21 @@ Le 11 décembre 2026, après flash de la version à démarrage automatique
 sur COM4, le PID était actif avec une consigne de 30,0 °C et une commande
 de 9,8 %. La température NTC est passée de 22,34 à 22,55 °C pendant le relevé.
 
+### Autotest au démarrage
+
+L’écran fait défiler trois pages avant le démarrage du PID. La première
+vérifie l’ADC de la carte B et la sonde NTC. La deuxième teste une lecture
+du TMP117 et du BH1750 si les modules répondent. La troisième vérifie
+l’initialisation du PWM et l’entrée **FAULT_N**, avec la sortie de chauffe
+désactivée. Le test ne mesure pas le courant de la charge.
+
+Le bilan **Required checks OK** autorise le démarrage automatique si
+**Heating enable** est sur ON. Un capteur optionnel absent est affiché
+**not found**. Un défaut de la sonde NTC ou de la commande de chauffe
+affiche **Startup check failed** avec la cause et maintient le PID arrêté.
+Le bilan est également disponible sur la console série. Le démarrage
+respecte le réglage de rétroéclairage mémorisé.
+
 ### Écran et navigation
 
 L’écran d’accueil sur 20 colonnes affiche quatre lignes.
@@ -258,6 +273,30 @@ Pour installer sur un nouvel exemplaire, sauvegarder son firmware si
 nécessaire et utiliser le mode USB de service du dépôt (sources externes
 coupées, J1/J6/J7 débranchés, JP1 retiré). Ajouter
 `-t upload --upload-port COMx` à la commande avec le port vérifié.
+
+### Avertissement de mise à jour sur le LCD
+
+La cible `esp32-pid-bench` envoie `FLASH PREPARE` avant un téléversement
+USB PlatformIO. Le firmware en service arrête la chauffe, allume
+temporairement le rétroéclairage et affiche **Flashing… Don't turn off
+the device** avant le passage au bootloader. Le LCD doit rester alimenté
+pendant l’écriture. L’ancien firmware ignore la commande, donc le premier
+flash de cette version se déroule sans avertissement à l’écran.
+
+Une acquisition ou un essai de chauffe en cours fait refuser la
+préparation. Si le transfert ne démarre pas, l’écran normal revient au
+bout de 15 s et le PID reste arrêté. Si le débit série de l’appareil a
+été changé, régler `monitor_speed` sur ce débit. En cas de format autre
+que 8N1, ajouter `custom_flash_notice_framing` avec le format choisi dans
+la section PlatformIO `esp32-pid-bench`.
+
+L’OTA de Lab Assistant reste à intégrer. Son gestionnaire doit appeler
+`beginFirmwareUpdate(UpdateMode::Ota)` avant le début de l’écriture, avec
+refus du transfert si la préparation renvoie `Busy`. Garder le gestionnaire
+de transfert actif pendant que la chauffe et le rafraîchissement normal
+sont suspendus. Sur erreur, appeler `endFirmwareUpdate()` pour rétablir
+l’écran et le rétroéclairage configuré. Sur succès, laisser le message
+jusqu’au redémarrage.
 
 ## Utilisation sans USB pendant les mesures alimentées
 

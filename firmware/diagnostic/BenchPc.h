@@ -22,5 +22,6 @@ void handlePcLine(const char *line, const PcContext &context);
 void flushPcReply();
 void servicePcTarget(uint32_t now);
 void clearPcTarget();
+bool pcAcquisitionActive();
 float effectivePcTarget(float configured);
 }

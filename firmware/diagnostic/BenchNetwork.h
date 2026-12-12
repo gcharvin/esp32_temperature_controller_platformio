@@ -36,6 +36,7 @@ constexpr int serialFrameCount = sizeof(serialFrames) / sizeof(*serialFrames);
 
 void beginNetwork(const NetworkSettings &settings);
 void serviceSerial(void (*extraCommand)(const char *));
+bool acquisitionProgramRunning();
 NetworkStatus readNetworkStatus();
 bool validNetworkSettings(const NetworkSettings &settings);
 }

@@ -122,7 +122,6 @@ const char *heatingFault(const temperature::Settings &settings) {
         case ProbeState::Invalid: return "NTC out of range";
         case ProbeState::Valid: break;
     }
-    if (settings.enabled != 1) return "Heating disabled";
     if (!isfinite(settings.maxTemperature) ||
         settings.maxTemperature < temperature::minimumTemperatureLimit ||
         settings.maxTemperature > temperature::maximumTemperatureLimit) return "Invalid temp limit";
@@ -135,7 +134,7 @@ const char *heatingFault(const temperature::Settings &settings) {
 }
 }
 
-void beginHeat() {
+bool beginHeat() {
     digitalWrite(enablePin, LOW);
     digitalWrite(pwmPin, LOW);
     pinMode(enablePin, OUTPUT);
@@ -149,6 +148,7 @@ void beginHeat() {
     inhibit();
     pid.SetSampleTime(sampleMs);
     pid.SetOutputLimits(0, maxPercent);
+    return pwmReady;
 }
 
 void commandHeat(HeatCommand command) {
@@ -165,7 +165,7 @@ bool serviceHeat(uint32_t now) {
     return uint32_t(now - lastSampleAt) >= sampleMs;
 }
 
-void sampleHeat(uint32_t now, const temperature::Settings &settings) {
+void sampleHeat(uint32_t now, const temperature::Settings &settings, bool logSample) {
     inhibit();
     lastSampleAt = now;
     measureTemperature(settings);
@@ -174,7 +174,9 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings) {
     const HeatCommand startRequested = startPending;
     startPending = HeatCommand::None;
 
-    const char *fault = heatingFault(settings);
+    status.blockingFault = heatingFault(settings);
+    const char *fault = status.blockingFault;
+    if (!fault && settings.enabled != 1) fault = "Heating disabled";
 
     if (fault) {
         if (status.running) stopRun(fault);
@@ -210,9 +212,11 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings) {
         }
     }
     status.requestedPercent = 100.0f * duty / 255.0f;
-    Serial.printf("%lu ms NTC=%.2f C cible=%.1f C demande=%.1f %% %s\n",
-                  static_cast<unsigned long>(measuredAt), status.celsius, settings.setpoint,
-                  status.requestedPercent, status.message);
+    if (logSample) {
+        Serial.printf("%lu ms NTC=%.2f C cible=%.1f C demande=%.1f %% %s\n",
+                      static_cast<unsigned long>(measuredAt), status.celsius, settings.setpoint,
+                      status.requestedPercent, status.message);
+    }
 }
 
 void applyHeat() {

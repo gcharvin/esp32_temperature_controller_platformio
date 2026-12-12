@@ -16,7 +16,17 @@ constexpr char settingsKey[] = "settings-v1";
 constexpr char backlightKey[] = "lcd-light";
 constexpr char gainsKey[] = "pid-before-v1";
 constexpr char networkKey[] = "network-v1";
-constexpr uint32_t startupDelayMs = 1000;
+constexpr uint32_t bootPageMs = 500;
+constexpr uint8_t lightSensorAddress = 0x23;
+enum class BootStage { Ntc, Optional, Output, Summary, Finish, Done };
+BootStage bootStage = BootStage::Ntc;
+uint32_t bootPageAt = 0;
+bool pwmInitialized = false, lightProbeStarted = false;
+constexpr uint32_t usbFlashWaitMs = 15000;
+enum class UpdateMode { None, Usb, Ota };
+enum class UpdatePreparation { Ready, NoDisplay, Busy };
+UpdateMode updateMode = UpdateMode::None;
+uint32_t usbFlashPreparedAt = 0;
 bool storageFault = false, startupPending = false;
 bool backlightEnabled = true;
 const char *networkNotice = nullptr;
@@ -54,6 +64,74 @@ void sampleAmbient(uint32_t now) {
     lastAmbientAt = now;
     uint16_t raw = 0;
     ambientC = bench::readRegister(0x48, 0, raw) ? bench::signedAdc(raw) / 128.0f : NAN;
+}
+
+void startLightProbe() {
+    // Same power-on and high-resolution commands as the bench diagnostic.
+    Wire.beginTransmission(lightSensorAddress);
+    Wire.write(0x01);
+    if (Wire.endTransmission() != 0) return;
+    Wire.beginTransmission(lightSensorAddress);
+    Wire.write(0x10);
+    lightProbeStarted = Wire.endTransmission() == 0;
+}
+
+bool lightSensorResponded() {
+    if (!lightProbeStarted || Wire.requestFrom(lightSensorAddress, uint8_t(2)) != 2) return false;
+    Wire.read();
+    Wire.read();
+    return true;
+}
+
+bool serviceBootCheck(uint32_t now) {
+    if (bootStage == BootStage::Done) return false;
+    if (uint32_t(now - bootPageAt) < bootPageMs) return true;
+    bootPageAt = now;
+
+    switch (bootStage) {
+        case BootStage::Ntc: {
+            bench::sampleHeat(now, settings, false);
+            const auto &heat = bench::heatStatus();
+            const bool boardOnline = heat.probe != bench::ProbeState::Unavailable;
+            display.showSystemPage("1/3 Temperature",
+                                   boardOnline ? "PCB B ADC: OK" : "PCB B ADC offline",
+                                   !boardOnline ? "NTC: unavailable" :
+                                   heat.probe == bench::ProbeState::Valid ? "NTC: OK" : heat.message, "");
+            bootStage = BootStage::Optional;
+            break;
+        }
+        case BootStage::Optional:
+            sampleAmbient(now);
+            display.showSystemPage("2/3 Optional sensors", isfinite(ambientC) ? "TMP117: OK" : "TMP117: not found",
+                                   lightSensorResponded() ? "BH1750: OK" : "BH1750: not found", "");
+            bootStage = BootStage::Output;
+            break;
+        case BootStage::Output: {
+            const bool boardOnline = bench::heatStatus().probe != bench::ProbeState::Unavailable;
+            const char *fault = !boardOnline ? "FAULT_N: unknown" :
+                                digitalRead(bench::faultPin) == LOW ? "FAULT_N: active" : "FAULT_N: OK";
+            display.showSystemPage("3/3 Heater control", pwmInitialized ? "PWM setup: OK" : "PWM setup: failed",
+                                   fault, "Load: not verified");
+            bootStage = BootStage::Summary;
+            break;
+        }
+        case BootStage::Summary: {
+            bench::sampleHeat(now, settings, false);
+            const char *fault = storageFault ? "Settings read failed" : bench::heatStatus().blockingFault;
+            if (fault) startupPending = false;
+            display.showSystemPage(fault ? "Startup check failed" : "Required checks OK",
+                                   fault ? fault : startupPending ? "PID starting" : "PID remains off",
+                                   fault ? "PID remains off" : "", "");
+            Serial.printf("STARTUP %s\n", fault ? fault : "OK");
+            bootStage = BootStage::Finish;
+            break;
+        }
+        case BootStage::Finish:
+            bootStage = BootStage::Done;
+            return false;
+        case BootStage::Done: break;
+    }
+    return true;
 }
 
 bool loadSettings() {
@@ -123,7 +201,32 @@ bool saveNetwork(const bench::NetworkSettings &next) {
     return true;
 }
 
+UpdatePreparation beginFirmwareUpdate(UpdateMode mode) {
+    if ((updateMode != UpdateMode::None && updateMode != mode) || bench::pcAcquisitionActive() ||
+        bench::acquisitionProgramRunning() || bench::heatStatus().trialActive) {
+        return UpdatePreparation::Busy;
+    }
+    commandFromPc(bench::HeatCommand::Stop);
+    updateMode = mode;
+    if (mode == UpdateMode::Usb) usbFlashPreparedAt = millis();
+    return display.showFlashing() ? UpdatePreparation::Ready : UpdatePreparation::NoDisplay;
+}
+
+void endFirmwareUpdate() {
+    updateMode = UpdateMode::None;
+    display.resumeAfterFlash(backlightEnabled);
+}
+
 void handlePcLine(const char *line) {
+    if (strcmp(line, "FLASH PREPARE") == 0) {
+        switch (beginFirmwareUpdate(UpdateMode::Usb)) {
+            case UpdatePreparation::Ready: Serial.println("FLASH READY"); break;
+            case UpdatePreparation::NoDisplay: Serial.println("FLASH NO LCD"); break;
+            case UpdatePreparation::Busy: Serial.println("FLASH BUSY"); break;
+        }
+        return;
+    }
+    if (updateMode != UpdateMode::None || bootStage != BootStage::Done) return;
     bench::handlePcLine(line, {settings, networkSettings, networkStatus, ambientC,
                               storageFault, networkNotice, backlightEnabled,
                               saveControlFromPc, saveNetwork, saveBacklight, commandFromPc});
@@ -133,7 +236,7 @@ void handlePcLine(const char *line) {
 constexpr bench::BenchDisplay::Field bench::BenchDisplay::fields_[];
 
 void setup() {
-    bench::beginHeat();
+    pwmInitialized = bench::beginHeat();
     Wire.begin(21, 22, 100000);
     Wire.setTimeOut(10);
     display.begin();
@@ -141,12 +244,15 @@ void setup() {
     if (storageFault) settings.enabled = 0;
     backlightEnabled = preferences.getBool(backlightKey, true);
     display.setBacklight(backlightEnabled);
+    display.showSystemPage("Startup check", "Checking sensors...", "", "");
+    startLightProbe();
     if (!loadNetworkSettings()) networkNotice = "Network read failed";
     Serial.setTxBufferSize(2048);
     Serial.begin(networkSettings.baud, bench::serialFrameCodes[networkSettings.framing]);
     bench::beginPc();
     bench::beginNetwork(networkSettings);
     startupPending = settings.enabled == 1;
+    bootPageAt = millis();
     Serial.printf("PID bench ready Heating enable=%s Tmax=%.1f %s\n",
                   settings.enabled ? "ON" : "OFF", settings.maxTemperature,
                   storageFault ? "Control save failed" : "");
@@ -157,6 +263,17 @@ void loop() {
     const bool sampleDue = bench::serviceHeat(now);
     bench::servicePcTarget(now);
     bench::serviceSerial(handlePcLine);
+    if (updateMode != UpdateMode::None) {
+        if (updateMode == UpdateMode::Ota || uint32_t(millis() - usbFlashPreparedAt) < usbFlashWaitMs) {
+            delay(1);
+            return;
+        }
+        endFirmwareUpdate();
+    }
+    if (serviceBootCheck(now)) {
+        delay(1);
+        return;
+    }
     const bool wasEnabled = settings.enabled == 1;
     auto command = display.update(now, bench::heatStatus(), settings, networkSettings, backlightEnabled);
     if (command != bench::HeatCommand::None) startupPending = false;
@@ -185,7 +302,7 @@ void loop() {
         saveNetwork(networkSettings);
     }
     if (sampleDue) {
-        if (startupPending && now >= startupDelayMs) {
+        if (startupPending) {
             startupPending = false;
             bench::commandHeat(bench::HeatCommand::Start);
         }
