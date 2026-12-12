@@ -1,0 +1,24 @@
+default_config:
+lab_assistant:
+
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+
+lovelace:
+  resource_mode: yaml
+  resources:
+    - url: /local/lab-assistant/home.js?v=6
+      type: module
+    - url: /local/lab-assistant/instrument.js?v=3
+      type: module
+  dashboards:
+    lab-assistant:
+      mode: yaml
+      filename: noirbleu-dashboard.yaml
+      title: Lab Assistant
+      icon: mdi:flask-outline
+      show_in_sidebar: true

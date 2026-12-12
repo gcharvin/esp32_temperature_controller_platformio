@@ -1,0 +1,4 @@
+services:
+  homeassistant:
+    devices:
+      - "${LAB_ASSISTANT_SERIAL_DEVICE:?Set LAB_ASSISTANT_SERIAL_DEVICE to the host serial device}:/dev/lab-assistant"

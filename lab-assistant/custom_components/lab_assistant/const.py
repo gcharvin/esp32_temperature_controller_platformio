@@ -1,0 +1,7 @@
+DOMAIN = "lab_assistant"
+CONF_SOURCE = "source"
+CONF_BAUD = "baud"
+CONF_FRAMING = "framing"
+SOURCE_SIMULATOR = "simulator"
+SOURCE_SERIAL = "serial"
+SOURCE_ESPHOME = "esphome"

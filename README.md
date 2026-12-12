@@ -13,6 +13,7 @@ pymmcore-plus.
 - [Proposition de protocole commun USB/MQTT](docs/lab-assistant/protocol-v1.md)
 - [Intégration Home Assistant et pymmcore-plus](docs/lab-assistant/integration-plan.md)
 - [Pupitre Python et moteur d’acquisition thermique](src/pc_control/README.md)
+- [Prototype Home Assistant Container et intégration Lab Assistant](lab-assistant/README.md)
 - [Cartes, spécifications et limites du prototype](hardware/README.md)
 - [Catalogue des futures cartes métier](hardware/CARTES_METIER.md)
 - [Organisation du firmware métier/UI](src/pkg/README.md)

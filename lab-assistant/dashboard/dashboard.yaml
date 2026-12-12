@@ -1,0 +1,13 @@
+title: Lab Assistant
+views:
+  - title: Lab Assistant
+    path: home
+    type: panel
+    cards:
+      - type: custom:noirbleu-lab-home
+  - title: Instrument
+    path: instrument
+    subview: true
+    type: panel
+    cards:
+      - type: custom:noirbleu-lab-instrument

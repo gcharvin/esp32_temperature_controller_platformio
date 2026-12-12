@@ -1,0 +1,11 @@
+{
+  "domain": "lab_assistant",
+  "name": "Lab Assistant",
+  "codeowners": [],
+  "config_flow": true,
+  "documentation": "https://github.com/gcharvin/esp32_temperature_controller_platformio/tree/newdev/lab-assistant",
+  "integration_type": "device",
+  "iot_class": "local_polling",
+  "requirements": ["pyserial==3.5"],
+  "version": "0.1.0"
+}

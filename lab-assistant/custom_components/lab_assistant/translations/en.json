@@ -1,0 +1,42 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add a Lab Assistant instrument",
+        "menu_options": {
+          "serial": "Bench PID over serial",
+          "esphome": "ESPHome temperature sensor",
+          "simulator": "Temperature simulator"
+        }
+      },
+      "serial": {
+        "title": "Connect the temperature controller",
+        "description": "Choose a detected serial port or enter one manually. On Windows, open Lab Assistant from the desktop shortcut to detect COM ports. Submitting this form checks communication with the controller.",
+        "data": {
+          "port": "Serial port",
+          "baud": "Baud rate",
+          "framing": "Serial framing"
+        }
+      },
+      "esphome": {
+        "title": "Connect an ESPHome temperature sensor",
+        "description": "Choose a sensor from a device already paired through the ESPHome integration.",
+        "data": {
+          "entity_id": "Temperature sensor"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not read the controller. Choose a detected port or check the Linux device path, baud rate and framing. Disconnect any other program using the port.",
+      "cannot_connect_windows": "Could not read the controller. Open Lab Assistant from the Windows shortcut and disconnect any Qt console or serial monitor using the port. Check the baud rate and framing.",
+      "no_temperature": "The selected ESPHome sensor is unavailable or has no usable temperature reading.",
+      "invalid_port": "Enter a Windows port such as COM4 or a Linux device path such as /dev/lab-assistant."
+    },
+    "abort": {
+      "already_configured": "This instrument is already configured. Open it from the [Lab Assistant dashboard](/lab-assistant/home).",
+      "reconfigure_successful": "The serial connection settings were updated.",
+      "reconfigure_serial_only": "Only instruments using a serial connection have serial connection settings.",
+      "unique_id_mismatch": "The selected port is connected to a different instrument."
+    }
+  }
+}

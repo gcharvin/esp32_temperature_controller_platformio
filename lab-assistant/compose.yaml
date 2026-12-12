@@ -1,0 +1,46 @@
+name: lab-assistant-dev
+
+services:
+  homeassistant:
+    image: ghcr.io/home-assistant/home-assistant:2026.12.2
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        [ -e /config/automations.yaml ] || printf '%s\n' '[]' > /config/automations.yaml
+        [ -e /config/scripts.yaml ] || printf '%s\n' '{}' > /config/scripts.yaml
+        [ -e /config/scenes.yaml ] || printf '%s\n' '[]' > /config/scenes.yaml
+        exec /init
+    environment:
+      PYTHONPATH: /opt/lab-instruments
+      TZ: Europe/Paris
+      LAB_ASSISTANT_ESPHOME_PORT: "${LAB_ASSISTANT_ESPHOME_PORT:-6052}"
+      LAB_ASSISTANT_ESPHOME_URL: "${LAB_ASSISTANT_ESPHOME_URL:-}"
+    ports:
+      - "${LAB_ASSISTANT_BIND:-127.0.0.1}:${LAB_ASSISTANT_PORT:-18123}:8123"
+    volumes:
+      - homeassistant-config:/config
+      - ./configuration.yaml:/config/configuration.yaml:ro
+      - ./dashboard/dashboard.yaml:/config/noirbleu-dashboard.yaml:ro
+      - ./dashboard/www:/config/www/lab-assistant:ro
+      - ./.runtime:/run/lab-assistant:ro
+      - ./custom_components/lab_assistant:/config/custom_components/lab_assistant:ro
+      - ../src/pc_control/lab_instruments:/opt/lab-instruments/lab_instruments:ro
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+  esphome:
+    image: ghcr.io/esphome/esphome:2026.11.3
+    environment:
+      TZ: Europe/Paris
+      ESPHOME_USERNAME: "${LAB_ASSISTANT_ESPHOME_USERNAME:-}"
+      ESPHOME_PASSWORD: "${LAB_ASSISTANT_ESPHOME_PASSWORD:-}"
+    ports:
+      - "127.0.0.1:${LAB_ASSISTANT_ESPHOME_PORT:-6052}:6052"
+    volumes:
+      - esphome-config:/config
+    restart: unless-stopped
+
+volumes:
+  homeassistant-config:
+  esphome-config:
