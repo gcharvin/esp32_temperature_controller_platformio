@@ -1,0 +1,45 @@
+esphome:
+  includes:
+    - ../temperature/Ntc.h
+
+# These outputs initialize low. No automation changes their state.
+output:
+  - platform: gpio
+    id: heater_enable_inhibit
+    pin: ${pcb_a_ctrl_enable_pin}
+  - platform: gpio
+    id: heater_pwm_inhibit
+    pin: ${pcb_a_ctrl_pwm0_pin}
+
+ads1115:
+  - id: ntc_adc
+    i2c_id: pcb_a_i2c
+    address: 0x49
+
+sensor:
+  - platform: ads1115
+    id: ntc_voltage
+    ads1115_id: ntc_adc
+    multiplexer: A0_GND
+    gain: 4.096
+    sample_rate: 128
+    update_interval: never
+    internal: true
+
+# The target can attach an action to each sample, including invalid samples.
+script:
+  - id: pcb_b_temperature_sample
+    parameters:
+      sample_uptime_ms: uint64_t
+      millivolts: float
+      celsius: float
+    then: []
+
+interval:
+  - interval: 1s
+    then:
+      - lambda: |-
+          // A failed conversion still produces a sample instead of reusing sensor state.
+          const float millivolts = id(ntc_adc).is_failed() ? NAN : id(ntc_voltage).sample() * 1000.0f;
+          const uint64_t sample_uptime_ms = millis_64();
+          id(pcb_b_temperature_sample).execute(sample_uptime_ms, millivolts, temperature::ntcCelsius(millivolts));

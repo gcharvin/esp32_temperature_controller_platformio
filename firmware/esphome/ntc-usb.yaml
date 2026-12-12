@@ -1,0 +1,37 @@
+esphome:
+  name: ntc-usb
+  min_version: 2026.11.3
+
+packages:
+  pcb_a: !include packages/pcb-a.yaml
+  pcb_b: !include packages/pcb-b-temperature-bench.yaml
+
+# This target maps the PCB B measurement to the USB telemetry format.
+script:
+  - id: !extend pcb_b_temperature_sample
+    then:
+      - lambda: |-
+          static const uint32_t boot_id = random_uint32();
+          static uint32_t sequence = 0;
+          const bool valid = std::isfinite(celsius);
+
+          char voltage_json[16] = "null";
+          char temperature_json[16] = "null";
+          if (std::isfinite(millivolts)) {
+            snprintf(voltage_json, sizeof(voltage_json), "%.3f", millivolts);
+          }
+          if (valid) {
+            snprintf(temperature_json, sizeof(temperature_json), "%.3f", celsius);
+          }
+
+          char frame[192];
+          const int length = snprintf(frame, sizeof(frame),
+              "{\"type\":\"ntc_sample\",\"boot_id\":\"%08lx\",\"seq\":%lu,"
+              "\"sample_uptime_ms\":%llu,\"ntc_mv\":%s,\"temperature_c\":%s,"
+              "\"measurement_valid\":%s}\n",
+              static_cast<unsigned long>(boot_id), static_cast<unsigned long>(++sequence),
+              static_cast<unsigned long long>(sample_uptime_ms), voltage_json, temperature_json,
+              valid ? "true" : "false");
+          if (length > 0 && static_cast<size_t>(length) < sizeof(frame)) {
+            id(usb_serial).write_str(frame);
+          }

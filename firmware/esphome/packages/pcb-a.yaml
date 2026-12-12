@@ -1,0 +1,23 @@
+substitutions:
+  pcb_a_ctrl_enable_pin: GPIO27
+  pcb_a_ctrl_pwm0_pin: GPIO25
+
+esp32:
+  board: nodemcu-32s
+  framework:
+    type: esp-idf
+    sdkconfig_options:
+      CONFIG_ESP_CONSOLE_NONE: "y"
+
+# UART0 TX is wired to the DevKit's USB-to-UART bridge.
+uart:
+  id: usb_serial
+  tx_pin: GPIO1
+  baud_rate: 115200
+
+i2c:
+  id: pcb_a_i2c
+  sda: GPIO21
+  scl: GPIO22
+  frequency: 100kHz
+  scan: false
