@@ -4,14 +4,16 @@
 
 namespace bench {
 enum class ProbeState { Unavailable, Open, Shorted, Invalid, Valid };
-enum class HeatCommand { None, Start, Stop };
+enum class HeatCommand { None, Start, Stop, Trial };
 
 struct HeatStatus {
     float celsius = NAN;
     float millivolts = NAN;
     float requestedPercent = 0;
-    const char *message = "ARRET";
+    const char *message = "Stopped";
     bool running = false;
+    bool trialActive = false;
+    const char *trialMessage = nullptr;
     ProbeState probe = ProbeState::Unavailable;
 };
 
@@ -20,5 +22,6 @@ void commandHeat(HeatCommand command);
 bool serviceHeat(uint32_t now);
 void sampleHeat(uint32_t now, const temperature::Settings &settings);
 void applyHeat();
+void pauseHeatOutput();
 const HeatStatus &heatStatus();
 }

@@ -65,7 +65,7 @@ point de départ à ajuster aux relevés du montage.
 
 - Vérifier à vide après flash, avec le chauffage débranché. Laisser JP1
   retiré et l’USB branché pour la console. Rétablir le 24 V de B et vérifier
-  que la température est visible. Choisir **Arrêter PID** et vérifier que
+  que la température est visible. Choisir **Stop PID** et vérifier que
   le PWM revient à zéro et que la LED HEAT s’éteint.
 - Après une coupure du 24 V avec l’USB encore alimenté, le firmware
   réinitialise le LCD dès que le bus I²C répond de nouveau.
@@ -73,8 +73,8 @@ point de départ à ajuster aux relevés du montage.
   démarrage de l’ESP32, y compris après un flash, si la sonde est valide
   et sous la limite. Pour les essais à vide, débrancher le chauffage avant
   de démarrer. Le PWM à 500 Hz reste plafonné à **9,8 %**, soit environ
-  **5,65 W** dans la paire de 10 Ω sous 24 V. Choisir **Arrêter PID** ou
-  faire un appui long à l’accueil pour couper la commande.
+  **5,65 W** dans la paire de 10 Ω sous 24 V. Choisir **Stop PID** dans
+  le menu pour couper la commande.
 - Vérifier l’arrêt depuis le menu, à la perte de la NTC, sur mesure
   périmée ou lorsque la NTC atteint la **température maximale réglée**.
   Pour l’essai sur charge, fixer la NTC sur le dissipateur près d’une MP850,
@@ -100,55 +100,122 @@ de 9,8 %. La température NTC est passée de 22,34 à 22,55 °C pendant le relev
 
 ### Écran et navigation
 
-L’écran d’accueil affiche la température mesurée par la NTC, la consigne
-(`C`), le rapport cyclique PWM commandé et la température du TMP117 s’il
-répond. La dernière ligne indique l’action du clic ou l’état de la chauffe.
+L’écran d’accueil sur 20 colonnes affiche quatre lignes.
 
-- Depuis l’accueil, un clic ouvre **Menu**. Sélectionner **Consigne**,
-  **Démarrer PID / Arrêter PID**, **Paramètres**, **Calibration NTC**,
-  **Diagnostic** ou **Retour** en tournant l’encodeur, puis cliquer.
-- Pour régler la consigne directement, tourner à l’accueil jusqu’à voir
-  **Clic: consigne**, puis cliquer. Tourner dans l’autre sens remet
-  **Clic: menu**. La sélection seule ne change pas la température.
-- Dans **Paramètres**, régler **Enable chauffe**, Kp, Ki, Kd, R25 ou la
-  température maximale. Choisir OFF coupe la chauffe immédiatement et la
-  laisse désactivée après redémarrage. Choisir ON autorise et demande un
-  démarrage si les conditions de chauffe sont réunies.
-  Dans **Calibration NTC**, régler manuellement R25 et le coefficient β.
-  La tension brute ADC0 est affichée pendant l’édition de ces coefficients.
-- Pour modifier une valeur, tourner dans son écran puis cliquer pour
-  valider. Un appui long annule l’édition. Dans une liste, **Retour** ou
-  un appui long remonte d’un niveau.
-- **Démarrer PID** et **Arrêter PID** se valident par un clic. Le mode
-  Marche maintient la consigne jusqu’à l’arrêt manuel ou à un défaut.
-  **Arrêter PID** arrête la session en cours. **Enable chauffe → OFF**
-  désactive aussi le prochain démarrage automatique. Les autres réglages
-  se modifient quand le PID est arrêté. Un appui long à l’accueil arrête
-  le PID, et dans les menus il sert à revenir.
+```text
+Conn: USB      14:32
+Set:30.0°C T:22.3°C
+PWM: 9.8%
+Program running...
+```
 
-La température maximale démarre à **40 °C**, réglable de **10 à 40 °C** dans
-cette version de banc. La consigne est réglable par pas de **0,5 °C** et reste
-au moins **1 °C** sous la limite. Abaisser la limite ajuste la consigne si
-nécessaire. Quand la NTC atteint la limite, le PID s’arrête. Après un défaut
-ou une perte du 24 V détectée alors que l’ESP32 reste alimenté par l’USB,
-choisir de nouveau **Démarrer PID** quand la mesure est valide et sous la
-limite. Le démarrage automatique se joue au démarrage de l’ESP32.
+- **Clic court** à l’accueil pour faire clignoter la consigne. Tourner
+  l’encodeur pour régler par pas de **0,5 °C** et cliquer pour valider.
+  La consigne peut être modifiée pendant la régulation.
+- **Appui long** à l’accueil pour ouvrir **Menu**. Dans les sous-menus,
+  **Back** est la première option. Un appui long remonte d’un niveau ou
+  annule une édition.
+- **Control parameters** contient **Heating enable**, Kp, Ki, Kd,
+  NTC R25 et **Max temperature**. OFF coupe la chauffe immédiatement,
+  y compris si le PID tourne, et désactive le démarrage automatique.
+  Les autres paramètres de contrôle se règlent PID arrêté.
+- **Start PID** et **Stop PID** commandent la session en cours. **PID
+  calibration** lance l’essai et permet de restaurer les anciens gains.
+  **Diagnostics**
+  affiche les défauts de sonde et d’ADC et, si disponible, le TMP117.
+  La présence de la charge reste non vérifiée faute de mesure du courant.
 
-**Diagnostic** distingue une entrée NTC ouverte, un court-circuit, une
-mesure hors plage et un ADC de B indisponible. Une entrée ouverte peut
-aussi correspondre à un câble coupé. La présence de la charge est affichée
-**non vérifiée** : B ne mesure pas le courant de chauffage. Le pourcentage
-PWM décrit la commande, et la LED HEAT suit cette commande.
+La température maximale est réglable de **10 à 40 °C**, avec **40 °C**
+par défaut. La consigne reste au moins **1 °C** sous la limite. À la
+limite ou en cas de défaut, le PID s’arrête. Après retour d’une mesure
+valide, **Start PID** permet de le relancer. Le démarrage automatique se
+joue à l’amorçage de l’ESP32.
 
-Les réglages validés sont mémorisés dans la flash de l’ESP32. Les valeurs
-initiales sont **ON**, une consigne de **30 °C**, Kp à **3**, Ki à **0,15**,
-Kd à **0**, R25 à **15 kΩ**, β à **3920 K** et une limite de **40 °C**.
-La calibration s’applique à la mesure affichée et au seuil logiciel. Faire
-les premiers essais de menu et de coupure chauffage débranché.
+Les réglages validés sont mémorisés dans la flash. Valeurs initiales de
+contrôle : ON, 30 °C, Kp 3, Ki 0,15, Kd 0, R25 15 kΩ, β 3920 K et limite
+40 °C. L’ancien écran de calibration NTC est retiré. R25 reste modifiable
+et la valeur β déjà mémorisée reste utilisée.
 
-`BenchDisplay.h` gère le LCD et l’encodeur. `BenchHeat.cpp` gère la
-mesure de B, le PID et la coupure de la chauffe. `pid_bench.cpp` relie
-les deux modules et lit séparément le TMP117 optionnel de A.
+### Network parameters
+
+- **Information** affiche l’IP et la MAC du Wi‑Fi et du point d’accès.
+  Tourner pour basculer entre les deux interfaces.
+- **WiFi station** mémorise le SSID et le mot de passe. Un SSID vide
+  désactive le mode station.
+- **Access point** mémorise ON/OFF, SSID, mot de passe et canal (1 à 11).
+  L’AP est désactivé à l’origine et exige un SSID et un mot de passe
+  d’au moins huit caractères pour démarrer.
+- **Serial parameters** règle le débit et le format du port USB‑série,
+  par défaut **115200, 8N1**. Modifier aussi le terminal PC après
+  redémarrage si ces valeurs changent. La vitesse du bootloader est
+  indépendante.
+- **MQTT enable** mémorise le choix. Le client MQTT et la connexion à
+  un broker restent à intégrer.
+
+Pour éditer les identifiants, tourner pour choisir un caractère ASCII
+imprimable et cliquer pour passer au suivant. Le symbole **[_]** marque
+la fin du texte. Cliquer dessus enregistre la partie déjà saisie. Un
+appui long annule. Les caractères de mot de passe déjà saisis sont
+masqués à l’écran. Les identifiants sont enregistrés dans la NVS locale.
+Les paramètres réseau et série s’appliquent après redémarrage de l’ESP32.
+
+### Heure et séquence d’acquisition
+
+L’heure est affichée en **hh:mm**, fuseau Europe/Paris. En Wi‑Fi station,
+elle est synchronisée via NTP si le réseau donne accès au serveur NTP.
+En USB‑série, le PC doit transmettre l’heure. L’écran affiche **--:--**
+tant qu’aucune source n’a fourni d’heure. Le type affiché est **WiFi** si
+la station est connectée ou qu’un client est associé à l’AP et **USB**
+par défaut (le pont USB-série ne signale pas la présence du câble au
+firmware). **Lab Assistant** est prioritaire lorsque l’hôte envoie son
+signal de présence.
+
+Commandes texte envoyées sur le port série, terminées par un saut de ligne :
+
+| Commande | Effet |
+|---|---|
+| `TIME <epoch>` | Règle l’heure à partir du timestamp Unix UTC en secondes. |
+| `LINK LAB` | Indique une session Lab Assistant. Répéter avant expiration après 30 s. |
+| `LINK USB` | Termine l’indication Lab Assistant et rétablit le choix USB ou Wi‑Fi. |
+| `PROGRAM START` | Affiche **Program running...** sur la quatrième ligne. |
+| `PROGRAM STOP` | Efface la quatrième ligne. |
+
+Ces commandes n’agissent ni sur le chauffage ni sur le PID. Le logiciel
+d’acquisition doit signaler le début et la fin. L’écran n’infère pas une
+séquence à partir du flux série.
+
+`BenchDisplay.h` gère le LCD et l’encodeur. `BenchHeat.cpp` gère les
+mesures et la régulation de B. `BenchNetwork.cpp` gère les interfaces,
+l’heure et les signaux envoyés par l’hôte.
+
+### Essai d’auto-réglage du PID
+
+1. Installer la NTC à l’emplacement final et attendre une température stable.
+   Enregistrer la sortie du terminal USB-série dans un fichier texte.
+2. Arrêter le PID avec **Stop PID** en laissant **Heating enable** sur ON.
+   Choisir **PID calibration → Run heat trial**. Le firmware sauvegarde
+   les trois gains actuels avant l’essai. Il enregistre 20 s à l’arrêt,
+   commande **4,7 % PWM** pendant au plus 120 s, puis observe 120 s de
+   refroidissement. Il coupe le PWM dès +3 °C par rapport au départ ou à
+   3 °C sous la limite réglée. Les coupures de sécurité restent actives.
+   Sélectionner **Cancel trial** pour interrompre l’essai.
+3. Le LCD affiche **Trial complete** pour un relevé terminé ou la cause
+   de l’arrêt. Analyser le fichier sur le PC. Le script utilise uniquement
+   la bibliothèque standard de Python.
+
+   ```powershell
+   python firmware/diagnostic/fit_pid_trial.py .\capture.txt
+   ```
+
+   **SUCCESS** fournit des gains PI candidats (Kd à zéro) et les paramètres
+   estimés du modèle thermique. **ERROR** indique pourquoi le relevé ne
+   permet pas de proposer des gains. L’analyse conserve les gains en service.
+4. En cas de succès, saisir les gains candidats dans **Control parameters**
+   avec le PID arrêté. Relancer le PID et vérifier le dépassement et le
+   temps de stabilisation. Au besoin, arrêter le PID puis choisir
+   **Restore PID gains**. Le LCD confirme **PID gains restored** ou indique
+   l’erreur. Le retour arrière rétablit uniquement Kp, Ki et Kd et n’active
+   pas la chauffe. Le dernier essai remplace la sauvegarde précédente.
 
 ## Compiler et installer ultérieurement
 

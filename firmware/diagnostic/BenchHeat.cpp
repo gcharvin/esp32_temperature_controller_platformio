@@ -9,13 +9,20 @@ constexpr uint32_t sampleMs = 250, staleMs = 500;
 constexpr uint8_t pwmChannel = 0, pwmBits = 8, maxDuty = 25;
 constexpr uint16_t pwmHz = 500;
 constexpr float maxPercent = 100.0f * maxDuty / 255.0f;
+constexpr uint32_t baselineMs = 20000, trialHeatMs = 120000, coastMs = 120000;
+constexpr uint8_t trialDuty = 12;
+constexpr float trialRise = 3.0f, trialMargin = 3.0f;
+static_assert(trialDuty < maxDuty, "Trial duty must be below the bench cap");
 
 PID_v2 pid(3.0, 0.15, 0.0, PID::Direct);
 HeatStatus status;
 bool pwmReady = false;
-bool startPending = false;
+HeatCommand startPending = HeatCommand::None;
 uint8_t duty = 0;
 uint32_t measuredAt = 0, lastSampleAt = 0;
+uint32_t trialStartedAt = 0, coastStartedAt = 0;
+float trialCeiling = NAN;
+bool coasting = false;
 
 void inhibit() {
     digitalWrite(enablePin, LOW);
@@ -27,15 +34,63 @@ void stopRun(const char *reason) {
     duty = 0;
     status.requestedPercent = 0;
     status.running = false;
+    if (status.trialActive) {
+        status.trialActive = false;
+        status.trialMessage = reason;
+        Serial.printf("TUNE ERROR %s\n", reason);
+    }
     pid.SetMode(PID::Manual);
     status.message = reason;
     Serial.printf("STOP %s\n", reason);
 }
 
+void startTrial(uint32_t now, const temperature::Settings &settings) {
+    trialCeiling = min(status.celsius + trialRise, settings.maxTemperature - trialMargin);
+    if (trialCeiling - status.celsius < 0.75f) {
+        status.trialMessage = "Too near temp limit";
+        Serial.println("TUNE ERROR Too near temperature limit");
+        return;
+    }
+    trialStartedAt = now;
+    coasting = false;
+    status.running = status.trialActive = true;
+    Serial.println("TUNE BEGIN");
+}
+
+uint8_t sampleTrial(uint32_t now) {
+    const uint32_t elapsed = now - trialStartedAt;
+    uint8_t drive = 0;
+    if (!coasting && status.celsius >= trialCeiling) {
+        coasting = true;
+        coastStartedAt = now;
+    } else if (!coasting && elapsed >= baselineMs + trialHeatMs) {
+        coasting = true;
+        coastStartedAt = now;
+    }
+
+    if (coasting) status.trialMessage = "Trial: cooling";
+    else if (elapsed < baselineMs) status.trialMessage = "Trial: baseline";
+    else {
+        status.trialMessage = "Trial: heating";
+        drive = trialDuty;
+    }
+    status.message = status.trialMessage;
+
+    Serial.printf("TUNE SAMPLE,%lu,%.3f,%.3f\n", static_cast<unsigned long>(elapsed),
+                  status.celsius, 100.0f * drive / 255.0f);
+    if (coasting && uint32_t(now - coastStartedAt) >= coastMs) {
+        status.trialActive = false;
+        status.trialMessage = "Trial complete";
+        stopRun("Stopped");
+        Serial.println("TUNE COMPLETE");
+    }
+    return drive;
+}
+
 bool checkRun(uint32_t now) {
     if (!status.running) return false;
-    if (uint32_t(now - measuredAt) >= staleMs) stopRun("Mesure perimee");
-    else if (digitalRead(faultPin) == LOW) stopRun("Defaut FAULT_N");
+    if (uint32_t(now - measuredAt) >= staleMs) stopRun("Stale temperature");
+    else if (digitalRead(faultPin) == LOW) stopRun("FAULT_N active");
     return status.running;
 }
 
@@ -61,21 +116,21 @@ void measureTemperature(const temperature::Settings &settings) {
 
 const char *heatingFault(const temperature::Settings &settings) {
     switch (status.probe) {
-        case ProbeState::Unavailable: return "ADC B indisponible";
-        case ProbeState::Open: return "NTC debranchee";
-        case ProbeState::Shorted: return "NTC court-circuit";
-        case ProbeState::Invalid: return "NTC hors plage";
+        case ProbeState::Unavailable: return "PCB B ADC offline";
+        case ProbeState::Open: return "NTC disconnected";
+        case ProbeState::Shorted: return "NTC short circuit";
+        case ProbeState::Invalid: return "NTC out of range";
         case ProbeState::Valid: break;
     }
-    if (settings.enabled != 1) return "Enable chauffe: OFF";
+    if (settings.enabled != 1) return "Heating disabled";
     if (!isfinite(settings.maxTemperature) ||
         settings.maxTemperature < temperature::minimumTemperatureLimit ||
-        settings.maxTemperature > temperature::maximumTemperatureLimit) return "Limite T invalide";
-    if (status.celsius >= settings.maxTemperature) return "ARRET: limite T";
+        settings.maxTemperature > temperature::maximumTemperatureLimit) return "Invalid temp limit";
+    if (status.celsius >= settings.maxTemperature) return "Temperature cutoff";
     if (!isfinite(settings.setpoint) || settings.setpoint < temperature::minimumSetpoint ||
-        settings.setpoint > settings.maxTemperature - temperature::setpointMargin) return "Consigne invalide";
-    if (!pwmReady) return "Defaut PWM";
-    if (digitalRead(faultPin) == LOW) return "Defaut FAULT_N";
+        settings.setpoint > settings.maxTemperature - temperature::setpointMargin) return "Invalid setpoint";
+    if (!pwmReady) return "PWM fault";
+    if (digitalRead(faultPin) == LOW) return "FAULT_N active";
     return nullptr;
 }
 }
@@ -98,10 +153,10 @@ void beginHeat() {
 
 void commandHeat(HeatCommand command) {
     if (command == HeatCommand::Stop) {
-        startPending = false;
-        if (status.running) stopRun("ARRET");
-    } else if (command == HeatCommand::Start && !status.running) {
-        startPending = true;
+        startPending = HeatCommand::None;
+        if (status.running) stopRun(status.trialActive ? "Trial cancelled" : "Stopped");
+    } else if ((command == HeatCommand::Start || command == HeatCommand::Trial) && !status.running) {
+        startPending = command;
     }
 }
 
@@ -115,33 +170,42 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings) {
     lastSampleAt = now;
     measureTemperature(settings);
     measuredAt = now;
-    const bool startRequested = startPending;
-    startPending = false;
+    const HeatCommand startRequested = startPending;
+    startPending = HeatCommand::None;
 
     const char *fault = heatingFault(settings);
 
     if (fault) {
         if (status.running) stopRun(fault);
+        if (startRequested == HeatCommand::Trial) {
+            status.trialMessage = fault;
+            Serial.printf("TUNE ERROR %s\n", fault);
+        }
         status.message = fault;
-    } else if (startRequested && !status.running) {
+    } else if (startRequested == HeatCommand::Trial && !status.running) {
+        startTrial(now, settings);
+    } else if (startRequested == HeatCommand::Start && !status.running) {
         pid.SetTunings(settings.kp, settings.ki, settings.kd);
         pid.Start(status.celsius, 0.0, settings.setpoint);
         status.running = true;
-        status.message = "PID actif";
+        status.message = "PID running";
         Serial.printf("START PID Kp=%.2f Ki=%.2f Kd=%.2f R25=%.0f Beta=%.0f Tmax=%.1f\n",
                       settings.kp, settings.ki, settings.kd, settings.r25,
                       settings.beta, settings.maxTemperature);
     } else if (!status.running) {
-        status.message = "ARRET";
+        status.message = "Stopped";
     }
 
     duty = 0;
-    if (checkRun(millis())) {
+    if (checkRun(millis()) && status.trialActive) {
+        duty = sampleTrial(now);
+    } else if (status.running) {
+        pid.Setpoint(settings.setpoint);
         const double percent = pid.Run(status.celsius);
         if (isfinite(percent)) {
             duty = uint8_t(constrain(lround(percent * 255.0 / 100.0), 0L, long(maxDuty)));
         } else {
-            stopRun("Calcul invalide");
+            stopRun("Invalid PID output");
         }
     }
     status.requestedPercent = 100.0f * duty / 255.0f;
@@ -158,4 +222,5 @@ void applyHeat() {
 }
 
 const HeatStatus &heatStatus() { return status; }
+void pauseHeatOutput() { inhibit(); }
 }

@@ -1,6 +1,7 @@
 #pragma once
 #include "BenchHeat.h"
 #include "BenchLcd.h"
+#include "BenchNetwork.h"
 #include "BenchPolicy.h"
 
 namespace bench {
@@ -16,7 +17,8 @@ public:
         buttonChangedAt_ = millis();
     }
 
-    HeatCommand update(uint32_t now, bool running, temperature::Settings &settings) {
+    HeatCommand update(uint32_t now, const HeatStatus &heat, temperature::Settings &settings,
+                       NetworkSettings &network) {
         HeatCommand command = HeatCommand::None;
         const int steps = readSteps();
         const bool raw = digitalRead(encoderButton) == LOW;
@@ -31,7 +33,7 @@ public:
                 usedPress_ = false;
             } else {
                 if (!usedPress_ && uint32_t(now - pressedAt_) < holdMs) {
-                    command = click(settings, running);
+                    command = click(settings, network, heat);
                 }
                 usedPress_ = false;
             }
@@ -39,127 +41,151 @@ public:
 
         if (pressed_ && raw && !usedPress_ && uint32_t(now - pressedAt_) >= holdMs) {
             usedPress_ = true;
-            if (page_ == Page::Home) command = HeatCommand::Stop;
+            if (page() == Page::Home) enter(Page::Main);
             else back();
         }
-
         if (steps && !raw && !pressed_) {
-            rotate(steps, settings, running);
-            editBlocked_ = false;
+            rotate(steps, settings);
+            notice_ = nullptr;
             dirty_ = true;
         }
         return command;
     }
 
-    bool takeSettingsChanged() {
-        const bool changed = settingsChanged_;
-        settingsChanged_ = false;
+    bool takeControlChange() {
+        const bool changed = controlChanged_;
+        controlChanged_ = false;
+        return changed;
+    }
+
+    bool takeRestoreGains() {
+        const bool requested = restoreGains_;
+        restoreGains_ = false;
+        return requested;
+    }
+
+    void showNotice(const char *text) {
+        notice_ = text;
+        dirty_ = true;
+    }
+
+    bool takeNetworkChange() {
+        const bool changed = networkChanged_;
+        networkChanged_ = false;
         return changed;
     }
 
     void render(uint32_t now, const HeatStatus &heat, const temperature::Settings &settings,
-                float ambientC, bool storageFault) {
+                const NetworkStatus &network, float ambientC, bool storageFault, const char *networkNotice) {
         const bool adcReachable = heat.probe != ProbeState::Unavailable;
         if (adcWasReachable_ && !adcReachable) lcd_.invalidate();
         adcWasReachable_ = adcReachable;
+        const auto refreshMs = page() == Page::Setpoint ? 250U : 1000U;
         if (!dirty_ && heat.message == displayedMessage_ &&
-            uint32_t(now - displayedAt_) < 1000) return;
+            uint32_t(now - displayedAt_) < refreshMs) return;
         displayedAt_ = now;
         displayedMessage_ = heat.message;
         dirty_ = false;
-        if (!lcd_.address() && !lcd_.begin()) return;
+        if (!lcd_.address()) {
+            for (auto &row : shownRows_) row.remove(0);
+            if (!lcd_.begin()) return;
+        }
 
-        if (page_ == Page::Home) {
-            lcd_.line(0, probeLine(heat));
-            lcd_.line(1, String(quickSetpoint_ && !heat.running ? ">C: " : " C: ") + String(settings.setpoint, 1) +
-                             " PWM: " + String(heat.requestedPercent, 1) + "%");
-            lcd_.line(2, isfinite(ambientC) ? "TMP117 " + String(ambientC, 1) + " C" : "TMP117 --");
-            if (storageFault) {
-                lcd_.line(3, "Erreur memoire");
-            } else if (heat.probe == ProbeState::Valid && heat.celsius >= settings.maxTemperature) {
-                lcd_.line(3, "ARRET: Tmax " + String(settings.maxTemperature, 1) + " C");
-            } else if (heat.probe != ProbeState::Valid || strcmp(heat.message, "ARRET") == 0) {
-                lcd_.line(3, quickSetpoint_ ? "ARRET Clic: consigne" : "ARRET Clic: menu");
-            } else if (heat.running) {
-                lcd_.line(3, "MARCHE Clic: menu");
-            } else {
-                lcd_.line(3, heat.message);
-            }
-        } else if (page_ == Page::Edit) {
-            lcd_.line(0, label(editing_));
-            if (editing_ == Item::HeatEnable) {
-                lcd_.line(1, draftEnabled_ ? "ON" : "OFF");
-            } else {
-                const Field &field = fields_[index(editing_)];
-                lcd_.line(1, String(draft_ / field.scale, field.decimals) + field.unit);
-            }
-            lcd_.line(2, parent_ == Page::Calibration && isfinite(heat.millivolts)
-                             ? "ADC0 " + String(heat.millivolts, 1) + " mV" : "Tourner: modifier");
-            lcd_.line(3, "Clic OK / Long ann.");
-        } else if (page_ == Page::Diagnostics) {
-            lcd_.line(0, "DIAGNOSTIC");
-            lcd_.line(1, probeLine(heat));
-            lcd_.line(2, "Charge: non verifiee");
-            lcd_.line(3, "> Retour");
-        } else {
-            const Menu list = menu();
-            lcd_.line(0, editBlocked_ ? "Arreter pour regler" : list.title);
-            for (int row = 0; row < visibleRows; ++row) {
-                const int item = top_ + row;
-                if (item >= list.count) {
-                    lcd_.line(row + 1, "");
-                    continue;
+        switch (page()) {
+            case Page::Home:
+            case Page::Setpoint: {
+                const bool editing = page() == Page::Setpoint;
+                const bool blinkOff = editing && (now / 500) % 2;
+                const String shownSet = temperatureText(editing ? draft_ : settings.setpoint);
+                String set = shownSet;
+                if (blinkOff) {
+                    for (unsigned i = 0; i < set.length(); ++i) set.setCharAt(i, ' ');
                 }
-                const Item entry = list.items[item];
-                const char *name = entry == Item::HeatToggle && !settings.enabled
-                                       ? "PID: Enable OFF" : label(entry, heat.running);
-                lcd_.line(row + 1, String(item == selected_ ? "> " : "  ") + name);
+                String link = network.labLinked ? "Lab Assistant" :
+                              network.wifiConnected || network.apHasClients ? "Conn: WiFi" : "Conn: USB";
+                while (link.length() < 15) link += ' ';
+                writeLine(0, link + (network.clock.length() ? network.clock : String("--:--")));
+                writeLine(1, "Set:" + set + " T:" +
+                             (heat.probe == ProbeState::Valid ? temperatureText(heat.celsius) : String("--")));
+                writeLine(2, "PWM: " + String(heat.requestedPercent, 1) + "%");
+                writeLine(3, network.programRunning ? "Program running..." : "");
+                break;
             }
+            case Page::Edit:
+                writeLine(0, label(editing_));
+                writeLine(1, editValue());
+                writeLine(2, notice_ ? notice_ : "Turn to adjust");
+                writeLine(3, "Click OK / Hold Back");
+                break;
+            case Page::Text:
+                renderText();
+                break;
+            case Page::Info:
+                writeLine(0, "> Back / Turn STA/AP");
+                writeLine(1, showApInfo_ ? "AP information" : "WiFi information");
+                writeLine(2, String("IP: ") +
+                             (showApInfo_ ? network.apStarted ? network.apIp : String("--")
+                                          : network.wifiConnected ? network.staIp : String("--")));
+                writeLine(3, showApInfo_ ? network.apMac : network.staMac);
+                break;
+            case Page::Diagnostics:
+                writeLine(0, "> Back");
+                writeLine(1, probeLine(heat));
+                writeLine(2, storageFault ? "Control save failed" : heat.message);
+                writeLine(3, isfinite(ambientC) ? "Load ? TMP " + temperatureText(ambientC) : "Load: not verified");
+                break;
+            default:
+                renderMenu(heat, settings, networkNotice);
+                break;
         }
     }
 
 private:
-    enum class Page { Home, Menu, Parameters, Calibration, Diagnostics, Edit };
-    enum class Item { Setpoint, Kp, Ki, Kd, R25, MaxTemperature, Beta, Parameters, Calibration, Diagnostics, Back, HeatToggle, HeatEnable };
+    enum class Page { Home, Setpoint, Main, Control, Calibration, Network, Station, AccessPoint, Serial, Info, Diagnostics, Edit, Text };
+    enum class Item {
+        Setpoint, Kp, Ki, Kd, R25, MaxTemperature,
+        Back, HeatToggle, Control, Calibration, Network, Diagnostics, HeatEnable,
+        Station, AccessPoint, Info, Mqtt, Serial, Ssid, Password, ApEnabled, ApSsid, ApPassword,
+        ApChannel, Baud, Frame, AutoTune, RestoreGains
+    };
     struct Field {
         float temperature::Settings::*value;
         float step, minimum, maximum, scale;
         unsigned int decimals;
         const char *unit;
     };
-    struct Menu {
-        const char *title;
-        const Item *items;
-        int count;
-    };
+    struct Menu { const char *title; const Item *items; int count; };
+    struct Frame { Page page = Page::Home; int selected = 0; int top = 0; };
 
     static constexpr Field fields_[] = {
         {&temperature::Settings::setpoint, 0.5f, temperature::minimumSetpoint,
          temperature::maximumTemperatureLimit - temperature::setpointMargin, 1, 1, " C"},
         {&temperature::Settings::kp, 0.1f, 0, 20, 1, 1, ""},
-        {&temperature::Settings::ki, 0.01f, 0, 2, 1, 2, ""},
+        {&temperature::Settings::ki, 0.001f, 0, 2, 1, 3, ""},
         {&temperature::Settings::kd, 0.05f, 0, 10, 1, 2, ""},
         {&temperature::Settings::r25, 100, temperature::minimumR25,
          temperature::maximumR25, 1000, 1, " kOhm"},
         {&temperature::Settings::maxTemperature, 0.5f, temperature::minimumTemperatureLimit,
          temperature::maximumTemperatureLimit, 1, 1, " C"},
-        {&temperature::Settings::beta, 10, 2500, 5000, 1, 0, " K"},
     };
-    static_assert(sizeof(fields_) / sizeof(fields_[0]) == static_cast<int>(Item::Parameters),
-                  "Each editable menu item needs a field");
+    static_assert(sizeof(fields_) / sizeof(fields_[0]) == static_cast<int>(Item::Back),
+                  "Each control field needs an editor");
 
     static constexpr int visibleRows = 3;
     static constexpr uint32_t debounceMs = 30, holdMs = 800;
 
     BenchLcd lcd_;
-    Page page_ = Page::Home;
-    Page parent_ = Page::Home;
+    String shownRows_[4];
+    Frame frames_[5];
+    int depth_ = 0;
     Item editing_ = Item::Setpoint;
     float draft_ = 0;
-    bool draftEnabled_ = false, settingsChanged_ = false;
-    int selected_ = 0, top_ = 0;
-    int menuSelection_ = 0;
-    bool quickSetpoint_ = false, editBlocked_ = false;
+    int option_ = 0;
+    char draftText_[64]{};
+    size_t cursor_ = 0, textLimit_ = 0;
+    int character_ = 0;
+    const char *notice_ = nullptr;
+    bool controlChanged_ = false, networkChanged_ = false, showApInfo_ = false, restoreGains_ = false;
     bool dirty_ = true, adcWasReachable_ = false;
     bool rawPressed_ = true, pressed_ = true, usedPress_ = true;
     uint32_t buttonChangedAt_ = 0, pressedAt_ = 0, displayedAt_ = 0;
@@ -168,44 +194,91 @@ private:
     uint8_t previousEncoder_ = 0;
     int edges_ = 0;
 
-    static int index(Item item) { return static_cast<int>(item); }
+    void writeLine(uint8_t row, const String &value) {
+        String text = value.substring(0, 20);
+        while (text.length() < 20) text += ' ';
+        if (shownRows_[row] == text) return;
+        lcd_.line(row, text);
+        if (lcd_.address()) shownRows_[row] = text;
+    }
 
-    static const char *label(Item item, bool running = false) {
-        if (item == Item::HeatToggle) return running ? "Arreter PID" : "Demarrer PID";
-        if (item == Item::HeatEnable) return "Enable chauffe";
+    Page page() const { return frames_[depth_].page; }
+    static int index(Item item) { return static_cast<int>(item); }
+    static String temperatureText(float value) { return String(value, 1) + char(0xdf) + "C"; }
+
+    static const char *label(Item item) {
         static constexpr const char *labels[] = {
-            "Consigne", "Kp", "Ki", "Kd", "NTC R25", "Temperature max", "NTC Beta",
-            "Parametres", "Calibration NTC", "Diagnostic", "Retour",
+            "Set temperature", "Kp", "Ki", "Kd", "NTC R25", "Max temperature",
+            "Back", "Start PID", "Control parameters", "PID calibration", "Network parameters",
+            "Diagnostics", "Heating enable", "WiFi station", "Access point", "Information",
+            "MQTT enable", "Serial parameters", "SSID", "Password", "AP enable", "AP SSID",
+            "AP password", "AP channel", "Baud rate", "Framing", "Run heat trial", "Restore PID gains",
         };
         return labels[index(item)];
     }
 
     static String probeLine(const HeatStatus &heat) {
         switch (heat.probe) {
-            case ProbeState::Open: return "NTC debranchee";
-            case ProbeState::Shorted: return "NTC court-circuit";
-            case ProbeState::Invalid: return "NTC hors plage";
-            case ProbeState::Valid: return "NTC " + String(heat.celsius, 2) + " C";
-            case ProbeState::Unavailable: return "ADC B indisponible";
+            case ProbeState::Open: return "NTC disconnected";
+            case ProbeState::Shorted: return "NTC short circuit";
+            case ProbeState::Invalid: return "NTC out of range";
+            case ProbeState::Valid: return "NTC " + temperatureText(heat.celsius);
+            case ProbeState::Unavailable: return "PCB B ADC offline";
         }
         return "";
     }
 
     Menu menu() const {
         static constexpr Item main[] = {
-            Item::HeatToggle, Item::Setpoint, Item::Parameters, Item::Calibration, Item::Diagnostics, Item::Back,
+            Item::Back, Item::Control, Item::Network, Item::Calibration, Item::HeatToggle, Item::Diagnostics,
         };
-        static constexpr Item parameters[] = {
-            Item::HeatEnable, Item::Kp, Item::Ki, Item::Kd, Item::R25, Item::MaxTemperature, Item::Back,
+        static constexpr Item control[] = {
+            Item::Back, Item::HeatEnable, Item::Kp, Item::Ki, Item::Kd, Item::R25, Item::MaxTemperature,
         };
-        static constexpr Item calibration[] = {Item::R25, Item::Beta, Item::Back};
-        if (page_ == Page::Parameters) {
-            return {"PARAMETRES", parameters, sizeof(parameters) / sizeof(*parameters)};
+        static constexpr Item calibration[] = {Item::Back, Item::AutoTune, Item::RestoreGains};
+        static constexpr Item network[] = {
+            Item::Back, Item::Info, Item::Station, Item::AccessPoint, Item::Mqtt, Item::Serial,
+        };
+        static constexpr Item station[] = {Item::Back, Item::Ssid, Item::Password};
+        static constexpr Item ap[] = {
+            Item::Back, Item::ApEnabled, Item::ApSsid, Item::ApPassword, Item::ApChannel,
+        };
+        static constexpr Item serial[] = {Item::Back, Item::Baud, Item::Frame};
+        switch (page()) {
+            case Page::Control: return {"Control parameters", control, sizeof(control) / sizeof(*control)};
+            case Page::Calibration: return {"PID calibration", calibration, sizeof(calibration) / sizeof(*calibration)};
+            case Page::Network: return {"Network parameters", network, sizeof(network) / sizeof(*network)};
+            case Page::Station: return {"WiFi station", station, sizeof(station) / sizeof(*station)};
+            case Page::AccessPoint: return {"Access point", ap, sizeof(ap) / sizeof(*ap)};
+            case Page::Serial: return {"Serial parameters", serial, sizeof(serial) / sizeof(*serial)};
+            default: return {"Menu", main, sizeof(main) / sizeof(*main)};
         }
-        if (page_ == Page::Calibration) {
-            return {"CALIBRATION NTC", calibration, sizeof(calibration) / sizeof(*calibration)};
+    }
+
+    void renderMenu(const HeatStatus &heat, const temperature::Settings &settings, const char *networkNotice) {
+        const Menu list = menu();
+        const Frame &frame = frames_[depth_];
+        const char *title = list.title;
+        if (page() == Page::Calibration && heat.trialMessage) title = heat.trialMessage;
+        else if (page() == Page::Network && networkNotice) title = networkNotice;
+        writeLine(0, notice_ ? notice_ : title);
+        for (int row = 0; row < visibleRows; ++row) {
+            const int item = frame.top + row;
+            if (item >= list.count) {
+                writeLine(row + 1, "");
+                continue;
+            }
+            const Item entry = list.items[item];
+            const char *name = label(entry);
+            if (entry == Item::HeatToggle) {
+                name = heat.trialActive ? "Cancel trial" : !settings.enabled ? "PID disabled" :
+                       heat.running ? "Stop PID" : "Start PID";
+            } else if (entry == Item::AutoTune && heat.trialActive) {
+                name = "Cancel trial";
+            }
+            // One cursor column leaves all 18 characters of "Network parameters".
+            writeLine(row + 1, String(item == frame.selected ? ">" : " ") + name);
         }
-        return {"MENU", main, sizeof(main) / sizeof(*main)};
     }
 
     static uint8_t encoderState() {
@@ -230,100 +303,240 @@ private:
         return steps;
     }
 
-    void enter(Page page, int selection = 0) {
-        page_ = page;
-        editBlocked_ = false;
-        selected_ = selection;
-        top_ = max(0, selected_ - visibleRows + 1);
-    }
-
-    void edit(Item item, const temperature::Settings &settings) {
-        editing_ = item;
-        parent_ = page_;
-        if (item == Item::HeatEnable) draftEnabled_ = settings.enabled == 1;
-        else draft_ = settings.*(fields_[index(item)].value);
-        page_ = Page::Edit;
+    void enter(Page next) {
+        if (depth_ >= int(sizeof(frames_) / sizeof(*frames_)) - 1) return;
+        frames_[++depth_] = Frame{};
+        frames_[depth_].page = next;
+        notice_ = nullptr;
+        dirty_ = true;
     }
 
     void back() {
-        if (page_ == Page::Edit) {
-            page_ = parent_;
-        } else if (page_ == Page::Menu) {
-            quickSetpoint_ = false;
-            enter(Page::Home);
-        } else {
-            enter(Page::Menu, menuSelection_);
-        }
+        if (page() == Page::Text) memset(draftText_, 0, sizeof(draftText_));
+        if (depth_) --depth_;
+        notice_ = nullptr;
         dirty_ = true;
     }
 
-    HeatCommand click(temperature::Settings &settings, bool running) {
-        dirty_ = true;
-        if (page_ == Page::Home) {
-            if (quickSetpoint_ && !running) edit(Item::Setpoint, settings);
-            else enter(Page::Menu);
-            return HeatCommand::None;
+    static bool isPassword(Item item) {
+        return item == Item::Password || item == Item::ApPassword;
+    }
+
+    static char *textField(Item item, NetworkSettings &settings) {
+        switch (item) {
+            case Item::Ssid: return settings.ssid;
+            case Item::Password: return settings.password;
+            case Item::ApSsid: return settings.apSsid;
+            case Item::ApPassword: return settings.apPassword;
+            default: return nullptr;
         }
-        if (page_ == Page::Edit) {
-            if (editing_ == Item::HeatEnable) {
-                settingsChanged_ = settings.enabled != draftEnabled_;
-                settings.enabled = draftEnabled_;
-            } else if (!running) {
-                float &value = settings.*(fields_[index(editing_)].value);
-                settingsChanged_ = value != draft_;
-                value = draft_;
-                if (editing_ == Item::MaxTemperature) {
-                    settings.setpoint = min(settings.setpoint, settings.maxTemperature - temperature::setpointMargin);
-                }
+    }
+
+    void selectCharacter() {
+        const unsigned char value = draftText_[cursor_];
+        character_ = value >= 32 && value <= 126 ? value - 31 : 0;
+    }
+
+    void renderText() {
+        const size_t first = cursor_ > 14 ? cursor_ - 14 : 0;
+        String preview;
+        for (size_t i = first; i < cursor_; ++i) {
+            preview += isPassword(editing_) ? '*' : draftText_[i];
+        }
+        preview += '[';
+        preview += character_ ? char(character_ + 31) : '_';
+        preview += ']';
+        writeLine(0, label(editing_));
+        writeLine(1, preview);
+        writeLine(2, notice_ ? notice_ : character_ ? "Click: next char" : "Click: save here");
+        writeLine(3, "Hold: cancel");
+    }
+
+    void edit(Item item, const temperature::Settings &settings, NetworkSettings &network) {
+        editing_ = item;
+        if (const char *text = textField(item, network)) {
+            strncpy(draftText_, text, sizeof(draftText_) - 1);
+            draftText_[sizeof(draftText_) - 1] = 0;
+            textLimit_ = isPassword(item) ? 63 : 32;
+            cursor_ = 0;
+            selectCharacter();
+            enter(Page::Text);
+            return;
+        }
+        if (index(item) < index(Item::Back)) {
+            draft_ = settings.*(fields_[index(item)].value);
+        } else {
+            switch (item) {
+                case Item::HeatEnable: option_ = settings.enabled; break;
+                case Item::Mqtt: option_ = network.mqttEnabled; break;
+                case Item::ApEnabled: option_ = network.apEnabled; break;
+                case Item::ApChannel: option_ = network.apChannel; break;
+                case Item::Frame: option_ = network.framing; break;
+                case Item::Baud:
+                    for (int i = 0; i < serialRateCount; ++i) {
+                        if (serialRates[i] == network.baud) option_ = i;
+                    }
+                    break;
+                default: return;
             }
-            back();
-            return HeatCommand::None;
         }
-        if (page_ == Page::Diagnostics) {
-            back();
-            return HeatCommand::None;
+        enter(item == Item::Setpoint ? Page::Setpoint : Page::Edit);
+    }
+
+    String editValue() const {
+        if (index(editing_) < index(Item::Back)) {
+            const Field &field = fields_[index(editing_)];
+            return String(draft_ / field.scale, field.decimals) + field.unit;
+        }
+        switch (editing_) {
+            case Item::ApChannel: return String(option_);
+            case Item::Frame: return serialFrames[option_];
+            case Item::Baud: return String(serialRates[option_]);
+            default: return option_ ? "ON" : "OFF";
+        }
+    }
+
+    void saveValue(temperature::Settings &settings, NetworkSettings &network) {
+        if (index(editing_) < index(Item::Back)) {
+            float &value = settings.*(fields_[index(editing_)].value);
+            controlChanged_ = value != draft_;
+            value = draft_;
+            if (editing_ == Item::MaxTemperature) {
+                settings.setpoint = min(settings.setpoint, settings.maxTemperature - temperature::setpointMargin);
+            }
+        } else {
+            switch (editing_) {
+                case Item::HeatEnable:
+                    controlChanged_ = settings.enabled != option_;
+                    settings.enabled = option_;
+                    break;
+                case Item::ApEnabled:
+                    networkChanged_ = network.apEnabled != option_;
+                    network.apEnabled = option_;
+                    break;
+                case Item::Mqtt:
+                    networkChanged_ = network.mqttEnabled != option_;
+                    network.mqttEnabled = option_;
+                    break;
+                case Item::ApChannel:
+                    networkChanged_ = network.apChannel != option_;
+                    network.apChannel = option_;
+                    break;
+                case Item::Baud:
+                    networkChanged_ = network.baud != serialRates[option_];
+                    network.baud = serialRates[option_];
+                    break;
+                case Item::Frame:
+                    networkChanged_ = network.framing != option_;
+                    network.framing = option_;
+                    break;
+                default: break;
+            }
+        }
+        back();
+    }
+
+    void saveCharacter(NetworkSettings &network) {
+        if (character_ && cursor_ < textLimit_) {
+            draftText_[cursor_++] = char(character_ + 31);
+            selectCharacter();
+            return;
+        }
+        draftText_[cursor_] = 0;
+        if (editing_ == Item::ApPassword && cursor_ && cursor_ < 8) {
+            notice_ = "Use 8+ characters";
+            return;
+        }
+        char *destination = textField(editing_, network);
+        networkChanged_ = strcmp(destination, draftText_) != 0;
+        strcpy(destination, draftText_);
+        memset(draftText_, 0, sizeof(draftText_));
+        back();
+    }
+
+    HeatCommand click(temperature::Settings &settings, NetworkSettings &network, const HeatStatus &heat) {
+        dirty_ = true;
+        const bool running = heat.running;
+        switch (page()) {
+            case Page::Home: edit(Item::Setpoint, settings, network); return HeatCommand::None;
+            case Page::Setpoint: saveValue(settings, network); return HeatCommand::None;
+            case Page::Edit:
+                if (running && index(editing_) < index(Item::Back)) notice_ = "Stop PID to edit";
+                else saveValue(settings, network);
+                return HeatCommand::None;
+            case Page::Text: saveCharacter(network); return HeatCommand::None;
+            case Page::Info:
+            case Page::Diagnostics: back(); return HeatCommand::None;
+            default: break;
         }
 
-        const Item item = menu().items[selected_];
+        const Item item = menu().items[frames_[depth_].selected];
         switch (item) {
-            case Item::HeatToggle:
-                if (!settings.enabled) return HeatCommand::None;
-                quickSetpoint_ = false;
-                enter(Page::Home);
-                return running ? HeatCommand::Stop : HeatCommand::Start;
             case Item::Back: back(); break;
-            case Item::Parameters:
-            case Item::Calibration:
-            case Item::Diagnostics:
-                menuSelection_ = selected_;
-                enter(item == Item::Parameters ? Page::Parameters :
-                      item == Item::Calibration ? Page::Calibration : Page::Diagnostics);
+            case Item::HeatToggle:
+                if (!settings.enabled) break;
+                back();
+                return running ? HeatCommand::Stop : HeatCommand::Start;
+            case Item::Control: enter(Page::Control); break;
+            case Item::Calibration: enter(Page::Calibration); break;
+            case Item::Network: enter(Page::Network); break;
+            case Item::Diagnostics: enter(Page::Diagnostics); break;
+            case Item::Station: enter(Page::Station); break;
+            case Item::AccessPoint: enter(Page::AccessPoint); break;
+            case Item::Serial: enter(Page::Serial); break;
+            case Item::Info: showApInfo_ = false; enter(Page::Info); break;
+            case Item::AutoTune:
+                notice_ = nullptr;
+                if (heat.trialActive) return HeatCommand::Stop;
+                if (running) {
+                    notice_ = "Stop PID for trial";
+                    break;
+                }
+                if (settings.enabled) return HeatCommand::Trial;
+                notice_ = "Heating disabled";
+                break;
+            case Item::RestoreGains:
+                if (running) notice_ = "Stop PID to restore";
+                else restoreGains_ = true;
                 break;
             default:
-                if (running && item != Item::HeatEnable) editBlocked_ = true;
-                else edit(item, settings);
+                if (running && index(item) < index(Item::Back)) notice_ = "Stop PID to edit";
+                else edit(item, settings, network);
                 break;
         }
         return HeatCommand::None;
     }
 
-    void rotate(int steps, const temperature::Settings &settings, bool running) {
-        if (page_ == Page::Home) {
-            quickSetpoint_ = !running && steps > 0;
-        } else if (page_ == Page::Edit) {
-            if (editing_ == Item::HeatEnable) {
-                draftEnabled_ = steps > 0;
+    void rotate(int steps, const temperature::Settings &settings) {
+        switch (page()) {
+            case Page::Home:
+            case Page::Diagnostics: return;
+            case Page::Info: showApInfo_ = steps > 0; return;
+            case Page::Text:
+                if (cursor_ < textLimit_) character_ = ((character_ + steps) % 96 + 96) % 96;
+                else character_ = 0;
                 return;
-            }
-            if (running) return;
-            const Field &field = fields_[index(editing_)];
-            const float maximum = editing_ == Item::Setpoint
+            case Page::Setpoint:
+            case Page::Edit:
+                if (index(editing_) < index(Item::Back)) {
+                    const Field &field = fields_[index(editing_)];
+                    const float upper = editing_ == Item::Setpoint
                                       ? settings.maxTemperature - temperature::setpointMargin : field.maximum;
-            const float units = roundf(draft_ / field.step) + steps;
-            draft_ = constrain(units * field.step, field.minimum, maximum);
-        } else if (page_ != Page::Diagnostics) {
-            selected_ = constrain(selected_ + steps, 0, menu().count - 1);
-            top_ = constrain(top_, max(0, selected_ - visibleRows + 1), selected_);
+                    draft_ = constrain((roundf(draft_ / field.step) + steps) * field.step, field.minimum, upper);
+                } else {
+                    switch (editing_) {
+                        case Item::ApChannel: option_ = constrain(option_ + steps, 1, 11); break;
+                        case Item::Baud: option_ = constrain(option_ + steps, 0, serialRateCount - 1); break;
+                        case Item::Frame: option_ = constrain(option_ + steps, 0, serialFrameCount - 1); break;
+                        default: option_ = steps > 0; break;
+                    }
+                }
+                return;
+            default:
+                Frame &frame = frames_[depth_];
+                frame.selected = constrain(frame.selected + steps, 0, menu().count - 1);
+                frame.top = constrain(frame.top, max(0, frame.selected - visibleRows + 1), frame.selected);
+                return;
         }
     }
 };
