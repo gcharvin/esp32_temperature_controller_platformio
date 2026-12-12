@@ -105,7 +105,7 @@ L’écran d’accueil sur 20 colonnes affiche quatre lignes.
 ```text
 Conn: USB      14:32
 Set:30.0°C T:22.3°C
-PWM: 9.8%
+PWM: 9.8% /
 Program running...
 ```
 
@@ -163,7 +163,10 @@ Les paramètres réseau et série s’appliquent après redémarrage de l’ESP3
 
 L’heure est affichée en **hh:mm**, fuseau Europe/Paris. En Wi‑Fi station,
 elle est synchronisée via NTP si le réseau donne accès au serveur NTP.
-En USB‑série, le PC doit transmettre l’heure. L’écran affiche **--:--**
+En USB‑série, le pupitre PC transmet l’heure à la connexion, puis toutes
+les dix secondes pendant la lecture. L’écran affiche **USB / PC** tant
+que cette session est signalée. Il revient à l’interface restante à la
+fermeture du pupitre ou après 30 s sans signal. L’écran affiche **--:--**
 tant qu’aucune source n’a fourni d’heure. Le type affiché est **WiFi** si
 la station est connectée ou qu’un client est associé à l’AP et **USB**
 par défaut (le pont USB-série ne signale pas la présence du câble au
@@ -177,12 +180,25 @@ Commandes texte envoyées sur le port série, terminées par un saut de ligne :
 | `TIME <epoch>` | Règle l’heure à partir du timestamp Unix UTC en secondes. |
 | `LINK LAB` | Indique une session Lab Assistant. Répéter avant expiration après 30 s. |
 | `LINK USB` | Termine l’indication Lab Assistant et rétablit le choix USB ou Wi‑Fi. |
-| `PROGRAM START` | Affiche **Program running...** sur la quatrième ligne. |
-| `PROGRAM STOP` | Efface la quatrième ligne. |
+| `LINK PC` | Affiche **USB / PC**. Le pupitre renouvelle ce signal toutes les 10 s. |
+| `LINK PC OFF` | Efface l’indication de session PC. |
+| `PROGRAM START` | Affiche **Program running...** tant que le PID tourne sans défaut. |
+| `PROGRAM STOP` | Retire **Program running...** de la quatrième ligne. |
 
 Ces commandes n’agissent ni sur le chauffage ni sur le PID. Le logiciel
 d’acquisition doit signaler le début et la fin. L’écran n’infère pas une
 séquence à partir du flux série.
+
+L’indicateur tournant à côté du PWM signale que le PID est actif, même
+quand sa commande est à 0 %. Sur la quatrième ligne, un défaut ou un arrêt
+du PID est prioritaire sur **Program running...**. **PID stopped** indique
+un arrêt normal.
+**NTC disconnected**, **NTC short circuit** et **NTC out of range** distinguent
+les défauts de sonde. **B offline: check 24V** signale que l’ADC de B est
+indisponible. Le 24 V, le faisceau I²C et la carte B peuvent expliquer cet
+état. Le 24 V et le courant du chauffage ne sont pas mesurés directement.
+Si l’alimentation du LCD disparaît, le message reste consultable par la
+console série tant que l’ESP32 est alimenté.
 
 `BenchDisplay.h` gère le LCD et l’encodeur. `BenchHeat.cpp` gère les
 mesures et la régulation de B. `BenchNetwork.cpp` gère les interfaces,

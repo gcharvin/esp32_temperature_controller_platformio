@@ -7,6 +7,7 @@ enum class ProbeState { Unavailable, Open, Shorted, Invalid, Valid };
 enum class HeatCommand { None, Start, Stop, Trial };
 
 struct HeatStatus {
+    uint32_t sampleAt = 0;
     float celsius = NAN;
     float millivolts = NAN;
     float requestedPercent = 0;

@@ -28,6 +28,14 @@ public:
         if (address_) write(on ? 8 : 0);
     }
 
+    bool defineGlyph(uint8_t slot, const uint8_t (&rows)[8]) {
+        if (!byte(0x40 | ((slot & 7) << 3))) return false;
+        for (const uint8_t row : rows) {
+            if (!byte(row, true)) return false;
+        }
+        return true;
+    }
+
     void line(uint8_t row, const String &text) {
         constexpr uint8_t offsets[] = {0x00, 0x40, 0x14, 0x54};
         if (!byte(0x80 | offsets[row])) return;

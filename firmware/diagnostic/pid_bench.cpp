@@ -2,6 +2,7 @@
 #include "BenchHeat.h"
 #include "BenchAdc.h"
 #include "BenchNetwork.h"
+#include "BenchPc.h"
 #include <Preferences.h>
 #include <Wire.h>
 
@@ -74,6 +75,48 @@ bool loadNetworkSettings() {
     return true;
 }
 
+void commandFromPc(bench::HeatCommand command) {
+    startupPending = false;
+    bench::commandHeat(command);
+}
+
+bool saveControl(const temperature::Settings &next, bool wasEnabled) {
+    const bool enableChanged = bool(next.enabled) != wasEnabled;
+    bench::pauseHeatOutput();
+    if (enableChanged) commandFromPc(bench::HeatCommand::Stop);
+    storageFault = preferences.putBytes(settingsKey, &next, sizeof(next)) != sizeof(next);
+    if (storageFault) {
+        settings.enabled = 0;
+        commandFromPc(bench::HeatCommand::Stop);
+        Serial.println("Control settings not saved");
+        return false;
+    }
+    settings = next;
+    if (enableChanged && settings.enabled) commandFromPc(bench::HeatCommand::Start);
+    return true;
+}
+
+bool saveControlFromPc(const temperature::Settings &next) {
+    return saveControl(next, settings.enabled);
+}
+
+bool saveNetwork(const bench::NetworkSettings &next) {
+    bench::pauseHeatOutput();
+    if (preferences.putBytes(networkKey, &next, sizeof(next)) != sizeof(next)) {
+        networkSettings = savedNetworkSettings;
+        networkNotice = "Network save failed";
+        return false;
+    }
+    networkSettings = savedNetworkSettings = next;
+    networkNotice = "Restart to apply";
+    return true;
+}
+
+void handlePcLine(const char *line) {
+    bench::handlePcLine(line, {settings, networkSettings, networkStatus, ambientC,
+                              storageFault, networkNotice,
+                              saveControlFromPc, saveNetwork, commandFromPc});
+}
 }
 
 constexpr bench::BenchDisplay::Field bench::BenchDisplay::fields_[];
@@ -86,7 +129,9 @@ void setup() {
     storageFault = !loadSettings();
     if (storageFault) settings.enabled = 0;
     if (!loadNetworkSettings()) networkNotice = "Network read failed";
+    Serial.setTxBufferSize(2048);
     Serial.begin(networkSettings.baud, bench::serialFrameCodes[networkSettings.framing]);
+    bench::beginPc();
     bench::beginNetwork(networkSettings);
     startupPending = settings.enabled == 1;
     Serial.printf("PID bench ready Heating enable=%s Tmax=%.1f %s\n",
@@ -97,7 +142,8 @@ void setup() {
 void loop() {
     const uint32_t now = millis();
     const bool sampleDue = bench::serviceHeat(now);
-    bench::serviceSerial();
+    bench::servicePcTarget(now);
+    bench::serviceSerial(handlePcLine);
     const bool wasEnabled = settings.enabled == 1;
     auto command = display.update(now, bench::heatStatus(), settings, networkSettings);
     if (command != bench::HeatCommand::None) startupPending = false;
@@ -116,42 +162,24 @@ void loop() {
     }
 
     if (display.takeControlChange()) {
-        bench::pauseHeatOutput();
-        const bool enableChanged = wasEnabled != (settings.enabled == 1);
-        if (enableChanged) {
-            startupPending = false;
-            bench::commandHeat(bench::HeatCommand::Stop);
-        }
-        storageFault = preferences.putBytes(settingsKey, &settings, sizeof(settings)) != sizeof(settings);
-        if (storageFault) {
-            settings.enabled = 0;
-            startupPending = false;
-            bench::commandHeat(bench::HeatCommand::Stop);
-            Serial.println("Control settings not saved");
-        } else if (enableChanged && settings.enabled) {
-            bench::commandHeat(bench::HeatCommand::Start);
-        }
+        saveControl(settings, wasEnabled);
     }
     if (display.takeNetworkChange()) {
-        bench::pauseHeatOutput();
-        if (preferences.putBytes(networkKey, &networkSettings, sizeof(networkSettings)) == sizeof(networkSettings)) {
-            savedNetworkSettings = networkSettings;
-            networkNotice = "Restart to apply";
-        } else {
-            networkSettings = savedNetworkSettings;
-            networkNotice = "Network save failed";
-        }
+        saveNetwork(networkSettings);
     }
     if (sampleDue) {
         if (startupPending && now >= startupDelayMs) {
             startupPending = false;
             bench::commandHeat(bench::HeatCommand::Start);
         }
-        bench::sampleHeat(now, settings);
+        auto effective = settings;
+        effective.setpoint = bench::effectivePcTarget(settings.setpoint);
+        bench::sampleHeat(now, effective);
         sampleAmbient(now);
         networkStatus = bench::readNetworkStatus();
-        display.render(now, bench::heatStatus(), settings, networkStatus, ambientC, storageFault, networkNotice);
+        display.render(now, bench::heatStatus(), effective, networkStatus, ambientC, storageFault, networkNotice);
         bench::applyHeat();
     }
+    bench::flushPcReply();
     delay(1);
 }

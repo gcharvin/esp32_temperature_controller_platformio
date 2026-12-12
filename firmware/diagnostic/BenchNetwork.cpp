@@ -8,16 +8,21 @@ namespace bench {
 namespace {
 bool apStarted = false;
 constexpr char timeZone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
-constexpr uint32_t labTimeoutMs = 30000;
-bool labSeen = false, programRunning = false;
-uint32_t lastLabAt = 0;
+constexpr uint32_t linkTimeoutMs = 30000;
+bool labSeen = false, pcSeen = false, programRunning = false;
+uint32_t lastLabAt = 0, lastPcAt = 0;
 
-void handleSerialLine(const char *line) {
+void handleSerialLine(const char *line, void (*extraCommand)(const char *)) {
     if (strcmp(line, "LINK LAB") == 0) {
         labSeen = true;
         lastLabAt = millis();
     } else if (strcmp(line, "LINK USB") == 0) {
         labSeen = false;
+    } else if (strcmp(line, "LINK PC") == 0) {
+        pcSeen = true;
+        lastPcAt = millis();
+    } else if (strcmp(line, "LINK PC OFF") == 0) {
+        pcSeen = false;
     } else if (strcmp(line, "PROGRAM START") == 0) {
         programRunning = true;
     } else if (strcmp(line, "PROGRAM STOP") == 0) {
@@ -30,7 +35,7 @@ void handleSerialLine(const char *line) {
             const timeval timestamp = {seconds, 0};
             settimeofday(&timestamp, nullptr);
         }
-    }
+    } else if (line[0] == '{') extraCommand(line);
 }
 
 String macAddress(esp_mac_type_t interface) {
@@ -80,8 +85,8 @@ void beginNetwork(const NetworkSettings &settings) {
     }
 }
 
-void serviceSerial() {
-    static char line[40]{};
+void serviceSerial(void (*extraCommand)(const char *)) {
+    static char line[384]{};
     static size_t length = 0;
     static bool overflow = false;
     for (int i = 0; i < 64 && Serial.available(); ++i) {
@@ -89,7 +94,7 @@ void serviceSerial() {
         if (byte == '\r') continue;
         if (byte == '\n') {
             line[length] = 0;
-            if (!overflow) handleSerialLine(line);
+            if (!overflow) handleSerialLine(line, extraCommand);
             length = 0;
             overflow = false;
         } else if (!overflow) {
@@ -104,8 +109,11 @@ NetworkStatus readNetworkStatus() {
     state.wifiConnected = (WiFi.getMode() & WIFI_STA) && WiFi.status() == WL_CONNECTED;
     state.apStarted = apStarted;
     state.apHasClients = apStarted && WiFi.softAPgetStationNum() != 0;
-    state.labLinked = labSeen && uint32_t(millis() - lastLabAt) < labTimeoutMs;
+    const uint32_t uptime = millis();
+    state.labLinked = labSeen && uint32_t(uptime - lastLabAt) < linkTimeoutMs;
+    state.pcLinked = pcSeen && uint32_t(uptime - lastPcAt) < linkTimeoutMs;
     if (!state.labLinked) labSeen = false;
+    if (!state.pcLinked) pcSeen = false;
     state.programRunning = programRunning;
     const time_t now = time(nullptr);
     if (now >= 1704067200LL) {

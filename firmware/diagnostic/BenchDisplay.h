@@ -80,7 +80,9 @@ public:
         const bool adcReachable = heat.probe != ProbeState::Unavailable;
         if (adcWasReachable_ && !adcReachable) lcd_.invalidate();
         adcWasReachable_ = adcReachable;
-        const auto refreshMs = page() == Page::Setpoint ? 250U : 1000U;
+        const bool pidActive = heat.running && !heat.trialActive;
+        const bool animate = pidActive && (page() == Page::Home || page() == Page::Setpoint);
+        const auto refreshMs = animate || page() == Page::Setpoint ? spinnerMs : 1000U;
         if (!dirty_ && heat.message == displayedMessage_ &&
             uint32_t(now - displayedAt_) < refreshMs) return;
         displayedAt_ = now;
@@ -88,7 +90,8 @@ public:
         dirty_ = false;
         if (!lcd_.address()) {
             for (auto &row : shownRows_) row.remove(0);
-            if (!lcd_.begin()) return;
+            constexpr uint8_t backslashGlyph[8] = {0, 0x10, 0x08, 0x04, 0x02, 0x01, 0, 0};
+            if (!lcd_.begin() || !lcd_.defineGlyph(backslashSlot, backslashGlyph)) return;
         }
 
         switch (page()) {
@@ -101,14 +104,20 @@ public:
                 if (blinkOff) {
                     for (unsigned i = 0; i < set.length(); ++i) set.setCharAt(i, ' ');
                 }
-                String link = network.labLinked ? "Lab Assistant" :
+                String link = network.pcLinked ? "USB / PC" : network.labLinked ? "Lab Assistant" :
                               network.wifiConnected || network.apHasClients ? "Conn: WiFi" : "Conn: USB";
                 while (link.length() < 15) link += ' ';
                 writeLine(0, link + (network.clock.length() ? network.clock : String("--:--")));
                 writeLine(1, "Set:" + set + " T:" +
                              (heat.probe == ProbeState::Valid ? temperatureText(heat.celsius) : String("--")));
-                writeLine(2, "PWM: " + String(heat.requestedPercent, 1) + "%");
-                writeLine(3, network.programRunning ? "Program running..." : "");
+                String pwm = "PWM: " + String(heat.requestedPercent, 1) + "%";
+                if (animate) {
+                    constexpr char spinner[] = {'-', char(backslashSlot), '|', '/'};
+                    pwm += ' ';
+                    pwm += spinner[(now / spinnerMs) % sizeof(spinner)];
+                }
+                writeLine(2, pwm);
+                writeLine(3, homeStatus(heat, network.programRunning, storageFault));
                 break;
             }
             case Page::Edit:
@@ -173,6 +182,8 @@ private:
 
     static constexpr int visibleRows = 3;
     static constexpr uint32_t debounceMs = 30, holdMs = 800;
+    static constexpr uint32_t spinnerMs = 250;
+    static constexpr uint8_t backslashSlot = 1;
 
     BenchLcd lcd_;
     String shownRows_[4];
@@ -217,15 +228,30 @@ private:
         return labels[index(item)];
     }
 
-    static String probeLine(const HeatStatus &heat) {
-        switch (heat.probe) {
+    static const char *probeFault(ProbeState probe) {
+        switch (probe) {
             case ProbeState::Open: return "NTC disconnected";
             case ProbeState::Shorted: return "NTC short circuit";
             case ProbeState::Invalid: return "NTC out of range";
-            case ProbeState::Valid: return "NTC " + temperatureText(heat.celsius);
-            case ProbeState::Unavailable: return "PCB B ADC offline";
+            case ProbeState::Unavailable: return "B offline: check 24V";
+            case ProbeState::Valid: break;
         }
-        return "";
+        return nullptr;
+    }
+
+    static String probeLine(const HeatStatus &heat) {
+        if (const char *fault = probeFault(heat.probe)) return fault;
+        return "NTC " + temperatureText(heat.celsius);
+    }
+
+    static const char *homeStatus(const HeatStatus &heat, bool programRunning, bool storageFault) {
+        if (const char *fault = probeFault(heat.probe)) return fault;
+        if (storageFault) return "Control save failed";
+        if (heat.trialActive) return heat.message;
+        if (!heat.running) {
+            return strcmp(heat.message, "Stopped") == 0 ? "PID stopped" : heat.message;
+        }
+        return programRunning ? "Program running..." : "";
     }
 
     Menu menu() const {

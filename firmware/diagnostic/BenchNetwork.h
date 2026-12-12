@@ -19,6 +19,7 @@ struct NetworkStatus {
     bool apStarted = false;
     bool apHasClients = false;
     bool labLinked = false;
+    bool pcLinked = false;
     bool programRunning = false;
     String clock;
     String staIp;
@@ -34,7 +35,7 @@ constexpr int serialRateCount = sizeof(serialRates) / sizeof(*serialRates);
 constexpr int serialFrameCount = sizeof(serialFrames) / sizeof(*serialFrames);
 
 void beginNetwork(const NetworkSettings &settings);
-void serviceSerial();
+void serviceSerial(void (*extraCommand)(const char *));
 NetworkStatus readNetworkStatus();
 bool validNetworkSettings(const NetworkSettings &settings);
 }

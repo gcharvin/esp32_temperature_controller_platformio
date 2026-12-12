@@ -170,6 +170,7 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings) {
     lastSampleAt = now;
     measureTemperature(settings);
     measuredAt = now;
+    status.sampleAt = now;
     const HeatCommand startRequested = startPending;
     startPending = HeatCommand::None;
 
