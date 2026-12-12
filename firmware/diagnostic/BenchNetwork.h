@@ -28,6 +28,19 @@ struct NetworkStatus {
     String apMac;
 };
 
+struct WifiAccessPoint {
+    String ssid;
+    int32_t rssi;
+};
+
+struct WifiScan {
+    enum class State { Idle, Running, Complete, Failed };
+    static constexpr uint8_t capacity = 12;
+    State state = State::Idle;
+    uint8_t count = 0;
+    WifiAccessPoint networks[capacity];
+};
+
 constexpr uint32_t serialRates[] = {9600, 19200, 38400, 57600, 115200, 230400};
 constexpr const char *serialFrames[] = {"8N1", "8E1", "8O1", "8N2"};
 constexpr uint32_t serialFrameCodes[] = {SERIAL_8N1, SERIAL_8E1, SERIAL_8O1, SERIAL_8N2};
@@ -38,5 +51,8 @@ void beginNetwork(const NetworkSettings &settings);
 void serviceSerial(void (*extraCommand)(const char *));
 bool acquisitionProgramRunning();
 NetworkStatus readNetworkStatus();
+const WifiScan &wifiScan();
+void startWifiScan();
+void serviceWifiScan();
 bool validNetworkSettings(const NetworkSettings &settings);
 }

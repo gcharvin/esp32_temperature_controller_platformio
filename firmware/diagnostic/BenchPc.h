@@ -13,14 +13,19 @@ struct PcContext {
     bool backlight;
     bool (*saveControl)(const temperature::Settings &);
     bool (*saveNetwork)(const NetworkSettings &);
+    bool (*saveOtaKey)(const char *);
     bool (*saveBacklight)(bool);
     void (*command)(HeatCommand);
+    bool gainBackupAvailable;
+    bool (*savePreviousGains)();
+    const char *(*restorePreviousGains)();
 };
 
 void beginPc();
 void handlePcLine(const char *line, const PcContext &context);
 void flushPcReply();
-void servicePcTarget(uint32_t now);
+void servicePcControl(uint32_t now);
+bool consumePcRestart();
 void clearPcTarget();
 bool pcAcquisitionActive();
 float effectivePcTarget(float configured);

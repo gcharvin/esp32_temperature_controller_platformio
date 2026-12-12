@@ -290,13 +290,27 @@ bout de 15 s et le PID reste arrêté. Si le débit série de l’appareil a
 que 8N1, ajouter `custom_flash_notice_framing` avec le format choisi dans
 la section PlatformIO `esp32-pid-bench`.
 
-L’OTA de Lab Assistant reste à intégrer. Son gestionnaire doit appeler
-`beginFirmwareUpdate(UpdateMode::Ota)` avant le début de l’écriture, avec
-refus du transfert si la préparation renvoie `Busy`. Garder le gestionnaire
-de transfert actif pendant que la chauffe et le rafraîchissement normal
-sont suspendus. Sur erreur, appeler `endFirmwareUpdate()` pour rétablir
-l’écran et le rétroéclairage configuré. Sur succès, laisser le message
-jusqu’au redémarrage.
+### Mise à jour Wi-Fi du Bench PID
+
+Installer une première fois la cible `esp32-pid-bench` par USB, puis
+arrêter le PID et configurer la clé OTA dans l’onglet **Firmware** de
+[Lab Assistant](../../lab-assistant/README.md#update-the-platformio-bench-pid).
+Avant ce premier téléversement, libérer le port COM utilisé par la console
+Qt ou Lab Assistant et appliquer le montage USB de service décrit plus haut.
+
+```powershell
+& "$env:USERPROFILE/.platformio/penv/Scripts/platformio.exe" run --project-dir firmware/diagnostic -e esp32-pid-bench -t upload --upload-port COMx
+```
+
+Pour les mises à jour suivantes, choisir le `firmware.bin` de la cible
+`esp32-pid-bench` dans cet onglet. Le serveur du contrôleur écoute sur le
+port TCP 8208 lorsque le Wi-Fi et la clé sont configurés.
+
+Le firmware refuse le transfert pendant une acquisition ou un étalonnage.
+Il arrête la chauffe avant l’écriture et affiche **Flashing…** sur le
+LCD. Il vérifie l’empreinte SHA‑256 avant d’activer la partition écrite.
+Après un échec, il rétablit l’écran normal et conserve la partition de
+démarrage. Après un succès, il redémarre avec la chauffe arrêtée.
 
 ## Utilisation sans USB pendant les mesures alimentées
 

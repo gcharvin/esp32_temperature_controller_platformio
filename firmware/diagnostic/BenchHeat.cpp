@@ -29,16 +29,19 @@ void inhibit() {
     if (pwmReady) ledcWrite(pwmChannel, 0);
 }
 
+void failTrial(const char *reason) {
+    status.trialActive = false;
+    status.trialPhase = TrialPhase::Failed;
+    status.trialMessage = reason;
+    Serial.printf("TUNE ERROR %s\n", reason);
+}
+
 void stopRun(const char *reason) {
     inhibit();
     duty = 0;
     status.requestedPercent = 0;
     status.running = false;
-    if (status.trialActive) {
-        status.trialActive = false;
-        status.trialMessage = reason;
-        Serial.printf("TUNE ERROR %s\n", reason);
-    }
+    if (status.trialActive) failTrial(reason);
     pid.SetMode(PID::Manual);
     status.message = reason;
     Serial.printf("STOP %s\n", reason);
@@ -47,8 +50,7 @@ void stopRun(const char *reason) {
 void startTrial(uint32_t now, const temperature::Settings &settings) {
     trialCeiling = min(status.celsius + trialRise, settings.maxTemperature - trialMargin);
     if (trialCeiling - status.celsius < 0.75f) {
-        status.trialMessage = "Too near temp limit";
-        Serial.println("TUNE ERROR Too near temperature limit");
+        failTrial("Too near temperature limit");
         return;
     }
     trialStartedAt = now;
@@ -68,9 +70,14 @@ uint8_t sampleTrial(uint32_t now) {
         coastStartedAt = now;
     }
 
-    if (coasting) status.trialMessage = "Trial: cooling";
-    else if (elapsed < baselineMs) status.trialMessage = "Trial: baseline";
-    else {
+    if (coasting) {
+        status.trialPhase = TrialPhase::Cooling;
+        status.trialMessage = "Trial: cooling";
+    } else if (elapsed < baselineMs) {
+        status.trialPhase = TrialPhase::Baseline;
+        status.trialMessage = "Trial: baseline";
+    } else {
+        status.trialPhase = TrialPhase::Heating;
         status.trialMessage = "Trial: heating";
         drive = trialDuty;
     }
@@ -80,6 +87,7 @@ uint8_t sampleTrial(uint32_t now) {
                   status.celsius, 100.0f * drive / 255.0f);
     if (coasting && uint32_t(now - coastStartedAt) >= coastMs) {
         status.trialActive = false;
+        status.trialPhase = TrialPhase::Complete;
         status.trialMessage = "Trial complete";
         stopRun("Stopped");
         Serial.println("TUNE COMPLETE");
@@ -153,10 +161,20 @@ bool beginHeat() {
 
 void commandHeat(HeatCommand command) {
     if (command == HeatCommand::Stop) {
+        if (trialInProgress()) {
+            cancelHeatTrial("Trial cancelled");
+            return;
+        }
         startPending = HeatCommand::None;
-        if (status.running) stopRun(status.trialActive ? "Trial cancelled" : "Stopped");
-    } else if ((command == HeatCommand::Start || command == HeatCommand::Trial) && !status.running) {
+        if (status.running) stopRun("Stopped");
+    } else if ((command == HeatCommand::Start || command == HeatCommand::Trial) &&
+               !status.running && !trialInProgress()) {
         startPending = command;
+        if (command == HeatCommand::Trial) {
+            ++status.trialSequence;
+            status.trialPhase = TrialPhase::Pending;
+            status.trialMessage = "Trial pending";
+        }
     }
 }
 
@@ -180,10 +198,7 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings, bool logSam
 
     if (fault) {
         if (status.running) stopRun(fault);
-        if (startRequested == HeatCommand::Trial) {
-            status.trialMessage = fault;
-            Serial.printf("TUNE ERROR %s\n", fault);
-        }
+        if (startRequested == HeatCommand::Trial) failTrial(fault);
         status.message = fault;
     } else if (startRequested == HeatCommand::Trial && !status.running) {
         startTrial(now, settings);
@@ -227,5 +242,14 @@ void applyHeat() {
 }
 
 const HeatStatus &heatStatus() { return status; }
+bool trialInProgress() { return status.trialActive || status.trialPhase == TrialPhase::Pending; }
+void cancelHeatTrial(const char *reason) {
+    if (status.trialPhase == TrialPhase::Pending) {
+        startPending = HeatCommand::None;
+        failTrial(reason);
+    } else if (status.trialActive) {
+        stopRun(reason);
+    }
+}
 void pauseHeatOutput() { inhibit(); }
 }

@@ -3,6 +3,7 @@
 #include "BenchAdc.h"
 #include "BenchNetwork.h"
 #include "BenchPc.h"
+#include "BenchOta.h"
 #include <Preferences.h>
 #include <Wire.h>
 
@@ -16,6 +17,8 @@ constexpr char settingsKey[] = "settings-v1";
 constexpr char backlightKey[] = "lcd-light";
 constexpr char gainsKey[] = "pid-before-v1";
 constexpr char networkKey[] = "network-v1";
+constexpr char otaKeyName[] = "ota-key-v1";
+constexpr char otaStoppedKey[] = "ota-stopped";
 constexpr uint32_t bootPageMs = 500;
 constexpr uint8_t lightSensorAddress = 0x23;
 enum class BootStage { Ntc, Optional, Output, Summary, Finish, Done };
@@ -29,6 +32,7 @@ UpdateMode updateMode = UpdateMode::None;
 uint32_t usbFlashPreparedAt = 0;
 bool storageFault = false, startupPending = false;
 bool backlightEnabled = true;
+bool gainBackupAvailable = false;
 const char *networkNotice = nullptr;
 float ambientC = NAN;
 uint32_t lastAmbientAt = 0;
@@ -37,7 +41,9 @@ struct Gains { float kp, ki, kd; };
 
 bool savePreviousGains() {
     const Gains gains{settings.kp, settings.ki, settings.kd};
-    return preferences.putBytes(gainsKey, &gains, sizeof(gains)) == sizeof(gains);
+    if (preferences.putBytes(gainsKey, &gains, sizeof(gains)) != sizeof(gains)) return false;
+    gainBackupAvailable = true;
+    return true;
 }
 
 const char *restorePreviousGains() {
@@ -56,7 +62,7 @@ const char *restorePreviousGains() {
         return "PID restore failed";
     }
     settings = restored;
-    return "PID gains restored";
+    return nullptr;
 }
 
 void sampleAmbient(uint32_t now) {
@@ -201,12 +207,20 @@ bool saveNetwork(const bench::NetworkSettings &next) {
     return true;
 }
 
+bool saveOtaKey(const char *key) {
+    bool saved;
+    if (key[0]) saved = preferences.putString(otaKeyName, key) == strlen(key);
+    else saved = !preferences.isKey(otaKeyName) || preferences.remove(otaKeyName);
+    return saved && bench::configureOtaKey(key);
+}
+
 UpdatePreparation beginFirmwareUpdate(UpdateMode mode) {
     if ((updateMode != UpdateMode::None && updateMode != mode) || bench::pcAcquisitionActive() ||
-        bench::acquisitionProgramRunning() || bench::heatStatus().trialActive) {
+        bench::acquisitionProgramRunning() || bench::trialInProgress()) {
         return UpdatePreparation::Busy;
     }
     commandFromPc(bench::HeatCommand::Stop);
+    bench::pauseHeatOutput();
     updateMode = mode;
     if (mode == UpdateMode::Usb) usbFlashPreparedAt = millis();
     return display.showFlashing() ? UpdatePreparation::Ready : UpdatePreparation::NoDisplay;
@@ -215,6 +229,20 @@ UpdatePreparation beginFirmwareUpdate(UpdateMode mode) {
 void endFirmwareUpdate() {
     updateMode = UpdateMode::None;
     display.resumeAfterFlash(backlightEnabled);
+}
+
+bool prepareOtaUpdate() {
+    if (bootStage != BootStage::Done || beginFirmwareUpdate(UpdateMode::Ota) == UpdatePreparation::Busy)
+        return false;
+    if (preferences.putBool(otaStoppedKey, true) == 1) return true;
+    endFirmwareUpdate();
+    return false;
+}
+
+void finishFailedOta() {
+    preferences.remove(otaStoppedKey);
+    endFirmwareUpdate();
+    display.showNotice("OTA update failed");
 }
 
 void handlePcLine(const char *line) {
@@ -229,7 +257,8 @@ void handlePcLine(const char *line) {
     if (updateMode != UpdateMode::None || bootStage != BootStage::Done) return;
     bench::handlePcLine(line, {settings, networkSettings, networkStatus, ambientC,
                               storageFault, networkNotice, backlightEnabled,
-                              saveControlFromPc, saveNetwork, saveBacklight, commandFromPc});
+                              saveControlFromPc, saveNetwork, saveOtaKey, saveBacklight, commandFromPc,
+                              gainBackupAvailable, savePreviousGains, restorePreviousGains});
 }
 }
 
@@ -242,6 +271,7 @@ void setup() {
     display.begin();
     storageFault = !loadSettings();
     if (storageFault) settings.enabled = 0;
+    gainBackupAvailable = preferences.getBytesLength(gainsKey) == sizeof(Gains);
     backlightEnabled = preferences.getBool(backlightKey, true);
     display.setBacklight(backlightEnabled);
     display.showSystemPage("Startup check", "Checking sensors...", "", "");
@@ -251,7 +281,11 @@ void setup() {
     Serial.begin(networkSettings.baud, bench::serialFrameCodes[networkSettings.framing]);
     bench::beginPc();
     bench::beginNetwork(networkSettings);
-    startupPending = settings.enabled == 1;
+    bench::configureOtaKey(preferences.getString(otaKeyName, "").c_str());
+    const bool otaStopped = preferences.getBool(otaStoppedKey, false);
+    if (otaStopped) preferences.remove(otaStoppedKey);
+    const bool keepStopped = bench::consumePcRestart() || otaStopped;
+    startupPending = settings.enabled == 1 && !keepStopped;
     bootPageAt = millis();
     Serial.printf("PID bench ready Heating enable=%s Tmax=%.1f %s\n",
                   settings.enabled ? "ON" : "OFF", settings.maxTemperature,
@@ -261,7 +295,8 @@ void setup() {
 void loop() {
     const uint32_t now = millis();
     const bool sampleDue = bench::serviceHeat(now);
-    bench::servicePcTarget(now);
+    bench::servicePcControl(now);
+    bench::serviceOta(prepareOtaUpdate, finishFailedOta);
     bench::serviceSerial(handlePcLine);
     if (updateMode != UpdateMode::None) {
         if (updateMode == UpdateMode::Ota || uint32_t(millis() - usbFlashPreparedAt) < usbFlashWaitMs) {
@@ -286,7 +321,8 @@ void loop() {
     if (display.takeRestoreGains()) {
         startupPending = false;
         bench::commandHeat(bench::HeatCommand::Stop);
-        const char *result = restorePreviousGains();
+        const char *error = restorePreviousGains();
+        const char *result = error ? error : "PID gains restored";
         display.showNotice(result);
         Serial.println(result);
     }

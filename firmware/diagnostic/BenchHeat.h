@@ -5,6 +5,7 @@
 namespace bench {
 enum class ProbeState { Unavailable, Open, Shorted, Invalid, Valid };
 enum class HeatCommand { None, Start, Stop, Trial };
+enum class TrialPhase { Idle, Pending, Baseline, Heating, Cooling, Complete, Failed };
 
 struct HeatStatus {
     uint32_t sampleAt = 0;
@@ -15,6 +16,8 @@ struct HeatStatus {
     bool running = false;
     const char *blockingFault = nullptr;
     bool trialActive = false;
+    TrialPhase trialPhase = TrialPhase::Idle;
+    uint32_t trialSequence = 0;
     const char *trialMessage = nullptr;
     ProbeState probe = ProbeState::Unavailable;
 };
@@ -26,4 +29,6 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings, bool logSam
 void applyHeat();
 void pauseHeatOutput();
 const HeatStatus &heatStatus();
+bool trialInProgress();
+void cancelHeatTrial(const char *reason);
 }

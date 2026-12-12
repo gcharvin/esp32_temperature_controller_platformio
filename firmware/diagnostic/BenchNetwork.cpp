@@ -1,6 +1,7 @@
 #include "BenchNetwork.h"
 #include <WiFi.h>
 #include <esp_mac.h>
+#include <esp_wifi.h>
 #include <sys/time.h>
 #include <time.h>
 
@@ -11,6 +12,9 @@ constexpr char timeZone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
 constexpr uint32_t linkTimeoutMs = 30000;
 bool labSeen = false, pcSeen = false, programRunning = false;
 uint32_t lastLabAt = 0, lastPcAt = 0;
+WifiScan scan;
+wifi_mode_t modeBeforeScan = WIFI_MODE_NULL;
+uint32_t scanStartedAt = 0;
 
 void handleSerialLine(const char *line, void (*extraCommand)(const char *)) {
     if (strcmp(line, "LINK LAB") == 0) {
@@ -85,6 +89,51 @@ void beginNetwork(const NetworkSettings &settings) {
         WiFi.begin(settings.ssid, settings.password);
         configTzTime(timeZone, "pool.ntp.org");
     }
+}
+
+const WifiScan &wifiScan() { return scan; }
+
+void startWifiScan() {
+    if (scan.state == WifiScan::State::Running) return;
+    scan.count = 0;
+    scan.state = WifiScan::State::Running;
+    scanStartedAt = millis();
+    modeBeforeScan = WiFi.getMode();
+    WiFi.persistent(false);
+    if (!(modeBeforeScan & WIFI_STA) &&
+        !WiFi.mode(modeBeforeScan == WIFI_AP ? WIFI_AP_STA : WIFI_STA)) {
+        scan.state = WifiScan::State::Failed;
+        return;
+    }
+    if (WiFi.scanNetworks(true, false, true, 280) == WIFI_SCAN_FAILED) {
+        scan.state = WifiScan::State::Failed;
+        if (WiFi.getMode() != modeBeforeScan) WiFi.mode(modeBeforeScan);
+    }
+}
+
+void serviceWifiScan() {
+    if (scan.state != WifiScan::State::Running) return;
+    const int16_t found = WiFi.scanComplete();
+    if (found == WIFI_SCAN_RUNNING && uint32_t(millis() - scanStartedAt) < 12000) return;
+    for (int16_t i = 0; i < found && i < 256 && scan.count < WifiScan::capacity; ++i) {
+        const String ssid = WiFi.SSID(i);
+        if (!ssid.length()) continue;
+        bool usable = true;
+        for (size_t byte = 0; byte < ssid.length(); ++byte) {
+            const auto code = static_cast<unsigned char>(ssid[byte]);
+            if (code < 32 || code == 127) usable = false;
+        }
+        if (!usable) continue;
+        bool seen = false;
+        for (uint8_t index = 0; index < scan.count; ++index) {
+            if (scan.networks[index].ssid == ssid) seen = true;
+        }
+        if (!seen) scan.networks[scan.count++] = {ssid, WiFi.RSSI(i)};
+    }
+    scan.state = found >= 0 ? WifiScan::State::Complete : WifiScan::State::Failed;
+    if (found == WIFI_SCAN_RUNNING) esp_wifi_scan_stop();
+    WiFi.scanDelete();
+    if (WiFi.getMode() != modeBeforeScan) WiFi.mode(modeBeforeScan);
 }
 
 void serviceSerial(void (*extraCommand)(const char *)) {

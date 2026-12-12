@@ -1,5 +1,7 @@
 #include "BenchPc.h"
+#include "BenchOta.h"
 #include <ArduinoJson.h>
+#include <esp_attr.h>
 #include <esp_system.h>
 
 namespace bench {
@@ -11,6 +13,13 @@ float target = NAN;
 uint32_t renewedAt = 0;
 char owner[33]{};
 constexpr uint32_t targetTimeoutMs = 15000;
+char trialToken[33]{};
+uint32_t trialContactAt = 0;
+constexpr uint32_t trialTimeoutMs = 8000;
+constexpr uint32_t pcRestartMagic = 0x50435253;
+RTC_NOINIT_ATTR uint32_t pcRestartMarker;
+bool restartPending = false;
+uint32_t restartRequestedAt = 0;
 
 struct ControlField {
     const char *name;
@@ -29,6 +38,18 @@ constexpr ControlField controlFields[] = {
      temperature::minimumTemperatureLimit, temperature::maximumTemperatureLimit},
 };
 
+const char *trialPhaseName(TrialPhase phase) {
+    switch (phase) {
+        case TrialPhase::Pending: return "pending";
+        case TrialPhase::Baseline: return "baseline";
+        case TrialPhase::Heating: return "heating";
+        case TrialPhase::Cooling: return "cooling";
+        case TrialPhase::Complete: return "complete";
+        case TrialPhase::Failed: return "failed";
+        default: return "idle";
+    }
+}
+
 void fillState(JsonObject result, const PcContext &ctx) {
     const auto &heat = heatStatus();
     const auto &net = ctx.network;
@@ -42,6 +63,10 @@ void fillState(JsonObject result, const PcContext &ctx) {
     values["output_percent"] = heat.requestedPercent;
     values["running"] = heat.running;
     values["trial_active"] = heat.trialActive;
+    values["trial_phase"] = trialPhaseName(heat.trialPhase);
+    values["trial_sequence"] = heat.trialSequence;
+    values["trial_message"] = heat.trialMessage;
+    values["gain_backup"] = ctx.gainBackupAvailable;
     values["message"] = heat.message;
     values["program_running"] = active.programRunning;
     values["wifi_ip"] = active.staIp;
@@ -50,6 +75,8 @@ void fillState(JsonObject result, const PcContext &ctx) {
     values["ap_mac"] = active.apMac;
     values["network_notice"] = ctx.networkNotice;
     values["control_storage_fault"] = ctx.storageFault;
+    values["wifi_tools"] = true;
+    values["ota_supported"] = true;
     result["boot_id"] = bootId;
     result["uptime_ms"] = now;
     result["sample_uptime_ms"] = heat.sampleAt;
@@ -69,6 +96,7 @@ void fillState(JsonObject result, const PcContext &ctx) {
     config["baud"] = net.baud;
     config["framing"] = serialFrames[net.framing];
     config["mqtt_enabled"] = bool(net.mqttEnabled);
+    config["ota_key_set"] = otaKeyConfigured();
 }
 
 bool validNumber(JsonVariantConst value, float minimum, float maximum) {
@@ -93,13 +121,13 @@ bool copyText(JsonVariantConst value, char (&dest)[Size], size_t minimum = 0) {
 const char *setNetwork(const char *key, JsonVariantConst value, const PcContext &ctx) {
     auto next = ctx.network;
     if (strcmp(key, "ssid") == 0) {
-        if (!copyText(value, next.ssid)) return "SSID invalide";
+        if (!copyText(value, next.ssid)) return "Invalid SSID";
     } else if (strcmp(key, "password") == 0) {
-        if (!copyText(value, next.password)) return "Mot de passe invalide";
+        if (!copyText(value, next.password)) return "Invalid password";
     } else if (strcmp(key, "ap_ssid") == 0) {
-        if (!copyText(value, next.apSsid)) return "SSID invalide";
+        if (!copyText(value, next.apSsid)) return "Invalid SSID";
     } else if (strcmp(key, "ap_password") == 0) {
-        if (!copyText(value, next.apPassword, 8)) return "Mot de passe AP invalide (8 octets minimum)";
+        if (!copyText(value, next.apPassword, 8)) return "Invalid access point password (at least 8 bytes)";
     } else if (strcmp(key, "ap_channel") == 0 && value.is<uint8_t>()) {
         next.apChannel = value.as<uint8_t>();
     } else if (strcmp(key, "baud") == 0 && value.is<uint32_t>()) {
@@ -114,59 +142,128 @@ const char *setNetwork(const char *key, JsonVariantConst value, const PcContext 
     } else if (strcmp(key, "mqtt_enabled") == 0 && value.is<bool>()) {
         next.mqttEnabled = value.as<bool>();
     } else {
-        return "Paramètre inconnu ou type invalide";
+        return "Unknown setting or invalid value type";
     }
-    if (!validNetworkSettings(next)) return "Paramètre réseau hors limites";
-    return ctx.saveNetwork(next) ? nullptr : "Enregistrement réseau impossible";
+    if (!validNetworkSettings(next)) return "Network setting out of range";
+    return ctx.saveNetwork(next) ? nullptr : "Could not save network settings";
 }
 
 const char *setSetting(const char *key, JsonVariantConst value, const PcContext &ctx) {
-    if (owner[0]) return "Acquisition en cours";
+    if (owner[0]) return "Acquisition running";
+    if (trialInProgress()) return "Heat trial in progress";
     if (strcmp(key, "backlight") == 0) {
         if (!value.is<bool>()) return "Expected a boolean value";
         return ctx.saveBacklight(value.as<bool>()) ? nullptr : "Could not save LCD backlight";
     }
+    if (strcmp(key, "ota_key") == 0) {
+        if (heatStatus().running || acquisitionProgramRunning()) return "Stop the PID and any acquisition before changing the OTA key";
+        char hex[65]{};
+        if (!copyText(value, hex, 64) || strspn(hex, "0123456789abcdef") != strlen(hex))
+            return "The OTA key must contain 64 lowercase hexadecimal characters";
+        return ctx.saveOtaKey(hex) ? nullptr : "Could not save the OTA key";
+    }
     auto next = ctx.control;
     if (strcmp(key, "enabled") == 0) {
-        if (!value.is<bool>()) return "Valeur booléenne attendue";
+        if (!value.is<bool>()) return "Expected a boolean value";
         next.enabled = value.as<bool>();
     } else {
         for (const auto &field : controlFields) {
             if (strcmp(key, field.name) != 0) continue;
             const bool setpoint = strcmp(key, "setpoint") == 0;
             const bool limit = strcmp(key, "max_temperature") == 0;
-            if (heatStatus().running && (!setpoint || heatStatus().trialActive)) return "Arrêter le PID";
+            if (heatStatus().running && (!setpoint || heatStatus().trialActive)) return "Stop the PID before changing this setting";
             const float high = setpoint ? next.maxTemperature - temperature::setpointMargin : field.maximum;
-            if (!validNumber(value, field.minimum, high)) return "Valeur hors limites";
+            if (!validNumber(value, field.minimum, high)) return "Value out of range";
             next.*field.member = value.as<float>();
             if (limit) next.setpoint = min(next.setpoint, next.maxTemperature - temperature::setpointMargin);
-            return ctx.saveControl(next) ? nullptr : "Enregistrement du contrôle impossible";
+            return ctx.saveControl(next) ? nullptr : "Could not save control settings";
         }
         return setNetwork(key, value, ctx);
     }
-    return ctx.saveControl(next) ? nullptr : "Enregistrement du contrôle impossible";
+    return ctx.saveControl(next) ? nullptr : "Could not save control settings";
+}
+
+const char *saveWifi(const JsonDocument &request, const PcContext &ctx) {
+    if (owner[0] || acquisitionProgramRunning()) return "Acquisition running";
+    if (trialInProgress()) return "Heat trial in progress";
+    auto next = ctx.network;
+    if (!copyText(request["ssid"], next.ssid) || !next.ssid[0]) return "Invalid SSID";
+    if (!copyText(request["password"], next.password, 8)) return "Invalid password";
+    return ctx.saveNetwork(next) ? nullptr : "Could not save network settings";
+}
+
+bool canRestart() {
+    return !heatStatus().running && !owner[0] && !trialInProgress() && !acquisitionProgramRunning();
+}
+
+void fillWifiScan(JsonObject result) {
+    const auto &scan = wifiScan();
+    if (scan.state == WifiScan::State::Running) {
+        result["status"] = "running";
+    } else if (scan.state == WifiScan::State::Complete) {
+        result["status"] = "complete";
+        auto networks = result["networks"].to<JsonArray>();
+        for (uint8_t i = 0; i < scan.count; ++i) {
+            auto network = networks.add<JsonObject>();
+            network["ssid"] = scan.networks[i].ssid;
+            network["rssi"] = scan.networks[i].rssi;
+        }
+    } else {
+        result["status"] = scan.state == WifiScan::State::Idle ? "idle" : "failed";
+    }
 }
 
 const char *acquisition(const char *op, const JsonDocument &request, const PcContext &ctx) {
     const auto token = request["owner"].as<JsonString>();
-    if (token.size() != 32 || strlen(token.c_str()) != 32) return "Identifiant de session invalide";
-    if (owner[0] && strcmp(owner, token.c_str()) != 0) return "Acquisition déjà active";
+    if (token.size() != 32 || strlen(token.c_str()) != 32) return "Invalid session ID";
+    if (owner[0] && strcmp(owner, token.c_str()) != 0) return "An acquisition is already active";
     if (strcmp(op, "release") == 0) {
         clearPcTarget();
         return nullptr;
     }
-    if (!heatStatus().running || heatStatus().trialActive) return "PID indisponible pour l’acquisition";
+    if (!heatStatus().running || heatStatus().trialActive) return "The PID is unavailable for acquisition";
     if (strcmp(op, "renew") == 0) {
-        if (!owner[0]) return "Session expirée";
+        if (!owner[0]) return "Session expired";
     } else {
         const auto value = request["value"];
         if (!validNumber(value, temperature::minimumSetpoint,
-                         ctx.control.maxTemperature - temperature::setpointMargin)) return "Consigne hors limites";
+                         ctx.control.maxTemperature - temperature::setpointMargin)) return "Setpoint out of range";
         memcpy(owner, token.c_str(), sizeof(owner));
         target = value.as<float>();
     }
     renewedAt = millis();
     return nullptr;
+}
+
+const char *startPcTrial(const JsonDocument &request, const PcContext &ctx) {
+    if (owner[0] || heatStatus().running || trialInProgress()) return "Stop the PID before starting a heat trial";
+    if (!ctx.control.enabled || ctx.storageFault) return "Enable heating before starting a heat trial";
+    const auto token = request["trial_token"].as<JsonString>();
+    if (token.size() != 32 || strlen(token.c_str()) != 32) return "Invalid heat-trial session ID";
+    if (!ctx.savePreviousGains()) return "Could not back up the PID gains";
+    memcpy(trialToken, token.c_str(), sizeof(trialToken));
+    trialContactAt = millis();
+    ctx.command(HeatCommand::Trial);
+    return nullptr;
+}
+
+const char *applyTrialGains(const JsonDocument &request, const PcContext &ctx) {
+    const auto &heat = heatStatus();
+    if (owner[0] || heat.running || trialInProgress()) return "Stop the PID before changing the gains";
+    if (heat.trialPhase != TrialPhase::Complete || !ctx.gainBackupAvailable ||
+        !request["trial_sequence"].is<uint32_t>() || request["trial_sequence"].as<uint32_t>() != heat.trialSequence) {
+        return "These gains do not belong to the controller’s latest completed heat trial";
+    }
+    auto next = ctx.control;
+    const auto gains = request["gains"].as<JsonObjectConst>();
+    for (const auto &field : controlFields) {
+        if (field.member != &temperature::Settings::kp && field.member != &temperature::Settings::ki &&
+            field.member != &temperature::Settings::kd) continue;
+        const auto value = gains[field.name];
+        if (!validNumber(value, field.minimum, field.maximum)) return "PID gain out of range";
+        next.*field.member = value.as<float>();
+    }
+    return ctx.saveControl(next) ? nullptr : "Could not save PID gains";
 }
 }
 
@@ -183,21 +280,49 @@ void handlePcLine(const char *line, const PcContext &ctx) {
     const char *op = request["op"] | "";
     const char *error = nullptr;
     if (strcmp(op, "state") == 0) {
-        // A state request is a read-only probe, including after a controller reboot.
+        if (trialToken[0] && strcmp(request["boot_id"] | "", bootId) == 0 &&
+            strcmp(request["trial_token"] | "", trialToken) == 0) trialContactAt = millis();
     } else if (strcmp(request["boot_id"] | "", bootId) != 0) {
-        error = "Le contrôleur a redémarré";
+        error = "The controller restarted";
+    } else if (restartPending) {
+        error = "The controller is restarting";
+    } else if (strcmp(op, "wifi_configure") == 0) {
+        error = saveWifi(request, ctx);
+    } else if (strcmp(op, "wifi_scan_start") == 0 || strcmp(op, "wifi_scan_status") == 0) {
+        if (strcmp(op, "wifi_scan_start") == 0) {
+            if (owner[0] || acquisitionProgramRunning()) error = "Acquisition running";
+            else if (trialInProgress()) error = "Heat trial in progress";
+            else startWifiScan();
+        }
+    } else if (strcmp(op, "restart") == 0) {
+        if (!canRestart()) error = "Stop the PID and any acquisition before restarting";
+        else {
+            ctx.command(HeatCommand::Stop);
+            restartPending = true;
+            restartRequestedAt = millis();
+        }
     } else if (strcmp(op, "set") == 0) {
         error = setSetting(request["key"] | "", request["value"], ctx);
     } else if (strcmp(op, "stop") == 0) {
         clearPcTarget();
         ctx.command(HeatCommand::Stop);
     } else if (strcmp(op, "start") == 0) {
-        if (!ctx.control.enabled || ctx.storageFault || heatStatus().running) error = "Démarrage PID indisponible";
+        if (!ctx.control.enabled || ctx.storageFault || heatStatus().running || trialInProgress()) error = "Cannot start the PID";
         else ctx.command(HeatCommand::Start);
+    } else if (strcmp(op, "trial_start") == 0) {
+        error = startPcTrial(request, ctx);
+    } else if (strcmp(op, "trial_apply") == 0) {
+        error = applyTrialGains(request, ctx);
+    } else if (strcmp(op, "trial_restore") == 0) {
+        if (owner[0] || heatStatus().running || trialInProgress()) error = "Stop the PID before restoring gains";
+        else {
+            ctx.command(HeatCommand::Stop);
+            error = ctx.restorePreviousGains();
+        }
     } else if (strcmp(op, "target") == 0 || strcmp(op, "renew") == 0 || strcmp(op, "release") == 0) {
         error = acquisition(op, request, ctx);
     } else {
-        error = "Commande inconnue";
+        error = "Unknown command";
     }
     JsonDocument response;
     response["pc"] = 1;
@@ -205,6 +330,8 @@ void handlePcLine(const char *line, const PcContext &ctx) {
     response["ok"] = error == nullptr;
     if (error) response["error"] = error;
     else if (strcmp(op, "state") == 0) fillState(response["result"].to<JsonObject>(), ctx);
+    else if (strcmp(op, "wifi_scan_start") == 0 || strcmp(op, "wifi_scan_status") == 0)
+        fillWifiScan(response["result"].to<JsonObject>());
     if (measureJson(response) >= sizeof(replyBuffer)) return;
     replySize = serializeJson(response, replyBuffer);
     replyBuffer[replySize++] = '\n';
@@ -217,10 +344,30 @@ void flushPcReply() {
     }
 }
 
-void servicePcTarget(uint32_t now) {
+void servicePcControl(uint32_t now) {
+    if (restartPending && !replySize && uint32_t(now - restartRequestedAt) >= 200) {
+        restartPending = false;
+        if (canRestart()) {
+            pauseHeatOutput();
+            Serial.flush();
+            pcRestartMarker = pcRestartMagic;
+            esp_restart();
+        }
+    }
+    serviceWifiScan();
+    if (trialToken[0]) {
+        if (trialInProgress() && uint32_t(now - trialContactAt) >= trialTimeoutMs) cancelHeatTrial("PC connection lost");
+        if (!trialInProgress()) trialToken[0] = 0;
+    }
     if (!owner[0]) return;
     if (uint32_t(now - renewedAt) >= targetTimeoutMs) commandHeat(HeatCommand::Stop);
     if (!heatStatus().running) clearPcTarget();
+}
+
+bool consumePcRestart() {
+    const bool requested = esp_reset_reason() == ESP_RST_SW && pcRestartMarker == pcRestartMagic;
+    pcRestartMarker = 0;
+    return requested;
 }
 
 void clearPcTarget() {
