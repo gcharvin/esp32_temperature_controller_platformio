@@ -14,6 +14,7 @@ class BenchSerial:
         self.requests = []
         self.notifications = []
         self.setpoint = 30.0
+        self.backlight = True
         self.is_open = False
 
     def open(self):
@@ -37,13 +38,16 @@ class BenchSerial:
         reply = dict(pc=1, id=packet["id"], ok=True)
         if packet["op"] == "state":
             reply["result"] = dict(
-                values=dict(temperature_c=23.1, setpoint_c=self.setpoint),
-                settings=dict(setpoint=self.setpoint),
+                values=dict(temperature_c=23.1, setpoint_c=self.setpoint, running=True),
+                settings=dict(setpoint=self.setpoint, backlight=self.backlight),
                 boot_id="123abc00", uptime_ms=1500, sample_uptime_ms=1450,
                 measurement_valid=True,
             )
         elif packet["boot_id"] == "123abc00":
-            self.setpoint = packet["value"]
+            if packet["key"] == "backlight":
+                self.backlight = packet["value"]
+            else:
+                self.setpoint = packet["value"]
         wire = json.dumps(reply).encode() + b"\n"
         self.pending.extend([
             b"BOOT LOG\n",
@@ -53,6 +57,18 @@ class BenchSerial:
 
 
 class DeviceSessionTests(unittest.TestCase):
+    def test_backlight_setting_is_independent_of_pid_settings(self):
+        with patch("lab_instruments.usb.serial.Serial", BenchSerial):
+            session = DeviceSession(SerialTemperature("COM9", "bench", 115200, "8N1"))
+        try:
+            state = session.write("backlight", False)
+            self.assertIs(state.settings["backlight"], False)
+            self.assertTrue(state.values["running"])
+            self.assertEqual(state.settings["setpoint"], 30.0)
+            self.assertIs(session.write("backlight", True).settings["backlight"], True)
+        finally:
+            session.close()
+
     def test_pc_link_sets_clock_renews_and_clears_on_close(self):
         with patch("lab_instruments.usb.serial.Serial", BenchSerial), patch(
             "lab_instruments.usb.time", return_value=1797062400

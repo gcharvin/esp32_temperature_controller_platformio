@@ -58,6 +58,7 @@ void fillState(JsonObject result, const PcContext &ctx) {
     auto config = result["settings"].to<JsonObject>();
     for (const auto &field : controlFields) config[field.name] = ctx.control.*field.member;
     config["enabled"] = bool(ctx.control.enabled);
+    config["backlight"] = ctx.backlight;
     config["beta"] = ctx.control.beta;
     config["ssid"] = net.ssid;
     config["password_set"] = bool(net.password[0]);
@@ -121,6 +122,10 @@ const char *setNetwork(const char *key, JsonVariantConst value, const PcContext 
 
 const char *setSetting(const char *key, JsonVariantConst value, const PcContext &ctx) {
     if (owner[0]) return "Acquisition en cours";
+    if (strcmp(key, "backlight") == 0) {
+        if (!value.is<bool>()) return "Expected a boolean value";
+        return ctx.saveBacklight(value.as<bool>()) ? nullptr : "Could not save LCD backlight";
+    }
     auto next = ctx.control;
     if (strcmp(key, "enabled") == 0) {
         if (!value.is<bool>()) return "Valeur booléenne attendue";

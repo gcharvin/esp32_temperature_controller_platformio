@@ -10,8 +10,10 @@ struct PcContext {
     float ambientC;
     bool storageFault;
     const char *networkNotice;
+    bool backlight;
     bool (*saveControl)(const temperature::Settings &);
     bool (*saveNetwork)(const NetworkSettings &);
+    bool (*saveBacklight)(bool);
     void (*command)(HeatCommand);
 };
 

@@ -19,6 +19,7 @@ BENCH = Profile(
         Setting("beta", "Constante β", "Contrôle", "readonly", "K"),
         Setting("max_temperature", "Limite haute", "Contrôle", unit="°C", limits=(10, 40), stopped_only=True),
         Setting("enabled", "Autoriser la chauffe et le démarrage automatique", "Opération", "bool"),
+        Setting("backlight", "LCD backlight", "Display", "bool"),
         Setting("ssid", "SSID de la station", "Réseau", "text"),
         Setting("password", "Mot de passe de la station", "Réseau", "secret"),
         Setting("ap_enabled", "Activer le point d’accès", "Réseau", "bool"),
@@ -57,7 +58,7 @@ class SimulatedTemperature:
     def __init__(self):
         self.settings: dict[str, Value] = dict(
             setpoint=30.0, kp=3.0, ki=0.15, kd=0.0, r25=15000, beta=3920,
-            max_temperature=40.0, enabled=True, ssid="", password_set=False,
+            max_temperature=40.0, enabled=True, backlight=True, ssid="", password_set=False,
             ap_enabled=False, ap_ssid="LabController", ap_password_set=False,
             ap_channel=1, baud=115200, framing="8N1", mqtt_enabled=False,
         )

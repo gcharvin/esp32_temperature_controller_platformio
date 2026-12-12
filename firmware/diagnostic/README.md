@@ -115,6 +115,9 @@ Program running...
 - **Appui long** à l’accueil pour ouvrir **Menu**. Dans les sous-menus,
   **Back** est la première option. Un appui long remonte d’un niveau ou
   annule une édition.
+- **Backlight** règle le rétroéclairage du LCD. Choisir ON ou OFF avec
+  l’encodeur, puis cliquer pour valider. Le choix est mémorisé et le PID
+  continue de tourner. Le pupitre PC peut aussi rallumer le rétroéclairage.
 - **Control parameters** contient **Heating enable**, Kp, Ki, Kd,
   NTC R25 et **Max temperature**. OFF coupe la chauffe immédiatement,
   y compris si le PID tourne, et désactive le démarrage automatique.

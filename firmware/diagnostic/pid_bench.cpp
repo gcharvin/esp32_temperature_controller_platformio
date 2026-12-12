@@ -13,10 +13,12 @@ bench::NetworkSettings networkSettings, savedNetworkSettings;
 bench::NetworkStatus networkStatus;
 Preferences preferences;
 constexpr char settingsKey[] = "settings-v1";
+constexpr char backlightKey[] = "lcd-light";
 constexpr char gainsKey[] = "pid-before-v1";
 constexpr char networkKey[] = "network-v1";
 constexpr uint32_t startupDelayMs = 1000;
 bool storageFault = false, startupPending = false;
+bool backlightEnabled = true;
 const char *networkNotice = nullptr;
 float ambientC = NAN;
 uint32_t lastAmbientAt = 0;
@@ -100,6 +102,15 @@ bool saveControlFromPc(const temperature::Settings &next) {
     return saveControl(next, settings.enabled);
 }
 
+bool saveBacklight(bool enabled) {
+    if (enabled == backlightEnabled) return true;
+    bench::pauseHeatOutput();
+    if (preferences.putBool(backlightKey, enabled) != 1) return false;
+    backlightEnabled = enabled;
+    display.setBacklight(enabled);
+    return true;
+}
+
 bool saveNetwork(const bench::NetworkSettings &next) {
     bench::pauseHeatOutput();
     if (preferences.putBytes(networkKey, &next, sizeof(next)) != sizeof(next)) {
@@ -114,8 +125,8 @@ bool saveNetwork(const bench::NetworkSettings &next) {
 
 void handlePcLine(const char *line) {
     bench::handlePcLine(line, {settings, networkSettings, networkStatus, ambientC,
-                              storageFault, networkNotice,
-                              saveControlFromPc, saveNetwork, commandFromPc});
+                              storageFault, networkNotice, backlightEnabled,
+                              saveControlFromPc, saveNetwork, saveBacklight, commandFromPc});
 }
 }
 
@@ -128,6 +139,8 @@ void setup() {
     display.begin();
     storageFault = !loadSettings();
     if (storageFault) settings.enabled = 0;
+    backlightEnabled = preferences.getBool(backlightKey, true);
+    display.setBacklight(backlightEnabled);
     if (!loadNetworkSettings()) networkNotice = "Network read failed";
     Serial.setTxBufferSize(2048);
     Serial.begin(networkSettings.baud, bench::serialFrameCodes[networkSettings.framing]);
@@ -145,7 +158,7 @@ void loop() {
     bench::servicePcTarget(now);
     bench::serviceSerial(handlePcLine);
     const bool wasEnabled = settings.enabled == 1;
-    auto command = display.update(now, bench::heatStatus(), settings, networkSettings);
+    auto command = display.update(now, bench::heatStatus(), settings, networkSettings, backlightEnabled);
     if (command != bench::HeatCommand::None) startupPending = false;
     if (command == bench::HeatCommand::Trial && !savePreviousGains()) {
         display.showNotice("PID backup failed");
@@ -163,6 +176,10 @@ void loop() {
 
     if (display.takeControlChange()) {
         saveControl(settings, wasEnabled);
+    }
+    bool newBacklight;
+    if (display.takeBacklightChange(newBacklight) && !saveBacklight(newBacklight)) {
+        display.showNotice("Backlight save error");
     }
     if (display.takeNetworkChange()) {
         saveNetwork(networkSettings);

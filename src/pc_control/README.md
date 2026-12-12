@@ -17,6 +17,8 @@ par un adaptateur série adapté à l’électronique de l’instrument.
 Sur le profil PID de banc, le pupitre envoie l’heure du PC dès la
 connexion, puis la resynchronise pendant la lecture. L’écran du contrôleur
 affiche **USB / PC** pendant la session et affiche l’heure en hh:mm.
+Le réglage **Display → LCD backlight** éteint ou rallume le rétroéclairage
+et mémorise le choix sur le contrôleur.
 
 | Profil | Mesure | Réglages |
 | --- | --- | --- |

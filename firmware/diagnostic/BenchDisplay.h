@@ -18,7 +18,7 @@ public:
     }
 
     HeatCommand update(uint32_t now, const HeatStatus &heat, temperature::Settings &settings,
-                       NetworkSettings &network) {
+                       NetworkSettings &network, bool backlight) {
         HeatCommand command = HeatCommand::None;
         const int steps = readSteps();
         const bool raw = digitalRead(encoderButton) == LOW;
@@ -33,7 +33,7 @@ public:
                 usedPress_ = false;
             } else {
                 if (!usedPress_ && uint32_t(now - pressedAt_) < holdMs) {
-                    command = click(settings, network, heat);
+                    command = click(settings, network, heat, backlight);
                 }
                 usedPress_ = false;
             }
@@ -57,6 +57,15 @@ public:
         controlChanged_ = false;
         return changed;
     }
+
+    bool takeBacklightChange(bool &enabled) {
+        if (pendingBacklight_ < 0) return false;
+        enabled = pendingBacklight_ == 1;
+        pendingBacklight_ = -1;
+        return true;
+    }
+
+    void setBacklight(bool enabled) { lcd_.setBacklight(enabled); }
 
     bool takeRestoreGains() {
         const bool requested = restoreGains_;
@@ -155,7 +164,7 @@ private:
         Setpoint, Kp, Ki, Kd, R25, MaxTemperature,
         Back, HeatToggle, Control, Calibration, Network, Diagnostics, HeatEnable,
         Station, AccessPoint, Info, Mqtt, Serial, Ssid, Password, ApEnabled, ApSsid, ApPassword,
-        ApChannel, Baud, Frame, AutoTune, RestoreGains
+        ApChannel, Baud, Frame, AutoTune, RestoreGains, Backlight
     };
     struct Field {
         float temperature::Settings::*value;
@@ -192,6 +201,7 @@ private:
     Item editing_ = Item::Setpoint;
     float draft_ = 0;
     int option_ = 0;
+    int8_t pendingBacklight_ = -1;
     char draftText_[64]{};
     size_t cursor_ = 0, textLimit_ = 0;
     int character_ = 0;
@@ -223,7 +233,7 @@ private:
             "Back", "Start PID", "Control parameters", "PID calibration", "Network parameters",
             "Diagnostics", "Heating enable", "WiFi station", "Access point", "Information",
             "MQTT enable", "Serial parameters", "SSID", "Password", "AP enable", "AP SSID",
-            "AP password", "AP channel", "Baud rate", "Framing", "Run heat trial", "Restore PID gains",
+            "AP password", "AP channel", "Baud rate", "Framing", "Run heat trial", "Restore PID gains", "Backlight",
         };
         return labels[index(item)];
     }
@@ -256,7 +266,7 @@ private:
 
     Menu menu() const {
         static constexpr Item main[] = {
-            Item::Back, Item::Control, Item::Network, Item::Calibration, Item::HeatToggle, Item::Diagnostics,
+            Item::Back, Item::Backlight, Item::Control, Item::Network, Item::Calibration, Item::HeatToggle, Item::Diagnostics,
         };
         static constexpr Item control[] = {
             Item::Back, Item::HeatEnable, Item::Kp, Item::Ki, Item::Kd, Item::R25, Item::MaxTemperature,
@@ -480,14 +490,17 @@ private:
         back();
     }
 
-    HeatCommand click(temperature::Settings &settings, NetworkSettings &network, const HeatStatus &heat) {
+    HeatCommand click(temperature::Settings &settings, NetworkSettings &network, const HeatStatus &heat, bool backlight) {
         dirty_ = true;
         const bool running = heat.running;
         switch (page()) {
             case Page::Home: edit(Item::Setpoint, settings, network); return HeatCommand::None;
             case Page::Setpoint: saveValue(settings, network); return HeatCommand::None;
             case Page::Edit:
-                if (running && index(editing_) < index(Item::Back)) notice_ = "Stop PID to edit";
+                if (editing_ == Item::Backlight) {
+                    pendingBacklight_ = option_;
+                    back();
+                } else if (running && index(editing_) < index(Item::Back)) notice_ = "Stop PID to edit";
                 else saveValue(settings, network);
                 return HeatCommand::None;
             case Page::Text: saveCharacter(network); return HeatCommand::None;
@@ -499,6 +512,11 @@ private:
         const Item item = menu().items[frames_[depth_].selected];
         switch (item) {
             case Item::Back: back(); break;
+            case Item::Backlight:
+                editing_ = item;
+                option_ = backlight;
+                enter(Page::Edit);
+                break;
             case Item::HeatToggle:
                 if (!settings.enabled) break;
                 back();
