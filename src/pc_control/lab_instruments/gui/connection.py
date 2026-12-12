@@ -12,16 +12,16 @@ from .jobs import Job
 class SerialDialog(QDialog):
     def __init__(self, parent, used_ports):
         super().__init__(parent)
-        self.setWindowTitle("Connexion série")
+        self.setWindowTitle("Serial connection")
         self.setMinimumWidth(470)
         self.session = None
         self._job = None
         self._used_ports = used_ports
         self.ports, self.profiles, self.baud, self.framing = (QComboBox() for _ in range(4))
         for label, mode in (
-            ("PID de banc", "bench"),
-            ("Arduino historique", "legacy"),
-            ("Banc ESPHome NTC", "esphome"),
+            ("Bench PID", "bench"),
+            ("Legacy Arduino", "legacy"),
+            ("ESPHome NTC bench", "esphome"),
         ):
             self.profiles.addItem(label, mode)
         self.baud.addItems(list(map(str, RATES)))
@@ -29,25 +29,25 @@ class SerialDialog(QDialog):
         self.profiles.currentIndexChanged.connect(self._defaults)
         self._defaults()
         form = QFormLayout()
-        self.refresh = QPushButton("Actualiser")
+        self.refresh = QPushButton("Refresh")
         self.refresh.clicked.connect(self._refresh)
         ports = QHBoxLayout()
         ports.addWidget(self.ports, 1)
         ports.addWidget(self.refresh)
         form.addRow("Port", ports)
         form.addRow("Firmware", self.profiles)
-        form.addRow("Débit", self.baud)
-        form.addRow("Format", self.framing)
+        form.addRow("Baud rate", self.baud)
+        form.addRow("Framing", self.framing)
         self.status = QLabel()
         self.status.setWordWrap(True)
         self.status.setProperty("role", "muted")
         buttons = QHBoxLayout()
-        cancel = QPushButton("Annuler")
+        cancel = QPushButton("Cancel")
         cancel.clicked.connect(self.reject)
-        self.test = QPushButton("Tester la communication")
+        self.test = QPushButton("Test connection")
         self.test.setProperty("accent", True)
         self.test.clicked.connect(self._test)
-        self.add = QPushButton("Ajouter")
+        self.add = QPushButton("Add")
         self.add.setEnabled(False)
         self.add.clicked.connect(self.accept)
         buttons.addStretch()
@@ -71,7 +71,7 @@ class SerialDialog(QDialog):
             if port.device not in self._used_ports:
                 self.ports.addItem(f"{port.device}  ·  {port.description}", port.device)
         self.test.setEnabled(self.ports.count() > 0)
-        self.status.setText("Sélectionnez le port du contrôleur." if self.ports.count() else "Aucun port disponible.")
+        self.status.setText("Select the controller’s serial port." if self.ports.count() else "No serial ports available.")
 
     def _test(self):
         port = self.ports.currentData()
@@ -80,7 +80,7 @@ class SerialDialog(QDialog):
         mode = self.profiles.currentData()
         baud = int(self.baud.currentText())
         framing = self.framing.currentText()
-        self.status.setText("Recherche d’une réponse du contrôleur…")
+        self.status.setText("Waiting for a response from the controller…")
         for widget in (self.ports, self.profiles, self.baud, self.framing, self.refresh, self.test):
             widget.setEnabled(False)
         self._job = Job.start(lambda: DeviceSession(SerialTemperature(port, mode, baud, framing)), self._tested)
@@ -93,7 +93,7 @@ class SerialDialog(QDialog):
                 widget.setEnabled(True)
             return
         self.session = session
-        self.status.setText(f"Communication confirmée · {session.device.profile.name}")
+        self.status.setText(f"Connection verified · {session.device.profile.name}")
         self.add.setEnabled(True)
         self.add.setFocus()
 

@@ -11,9 +11,10 @@ class TemperatureChart(QWidget):
         self.setMinimumHeight(190)
         self.points = deque(maxlen=240)
 
-    def append(self, state):
+    def append(self, state, *, include_setpoint=True):
         measured = state.values.get("temperature_c") if state.measurement_valid else None
-        self.points.append((state.received_monotonic, measured, state.values.get("setpoint_c")))
+        target = state.values.get("setpoint_c") if include_setpoint else None
+        self.points.append((state.received_monotonic, measured, target))
         self.update()
 
     def gap(self):
@@ -70,9 +71,9 @@ class Overview(QWidget):
         cards = QHBoxLayout()
         self.values = {}
         for key, name, suffix in (
-            ("temperature_c", "Température NTC", "°C"),
-            ("setpoint_c", "Consigne effective", "°C"),
-            ("output_percent", "Commande de chauffe", "%"),
+            ("temperature_c", "NTC temperature", "°C"),
+            ("setpoint_c", "Active setpoint", "°C"),
+            ("output_percent", "Requested heater output", "%"),
         ):
             frame = QFrame()
             frame.setProperty("card", True)
@@ -92,10 +93,10 @@ class Overview(QWidget):
         frame.setProperty("card", True)
         group = QVBoxLayout(frame)
         group.setContentsMargins(16, 13, 16, 9)
-        title = QLabel("Évolution thermique")
+        title = QLabel("Temperature history")
         title.setProperty("role", "section")
-        legend = QLabel('<span style="color:#2764d8">●</span> Mesure &nbsp; '
-                        '<span style="color:#9472d5">●</span> Consigne')
+        legend = QLabel('<span style="color:#2764d8">●</span> Measured &nbsp; '
+                        '<span style="color:#9472d5">●</span> Setpoint')
         group.addWidget(title)
         group.addWidget(legend)
         self.chart = TemperatureChart()
@@ -115,20 +116,20 @@ class Overview(QWidget):
             label.setText(f"{value:.1f} {suffix}" if isinstance(value, (int, float)) else "—")
         if state is None:
             self.chart.gap()
-            self.detail.setText("Mesure indisponible")
+            self.detail.setText("Measurement unavailable")
             return
         extras = [str(state.values.get("message", ""))]
-        for key, label, unit in (("ambient_c", "Ambiance", "°C"), ("ntc_mv", "Tension NTC", "mV")):
+        for key, label, unit in (("ambient_c", "Ambient", "°C"), ("ntc_mv", "NTC voltage", "mV")):
             if isinstance(value := state.values.get(key), (int, float)):
                 extras.append(f"{label} {value:.1f} {unit}")
         age = state.age()
-        extras.append(f"Âge estimé ≤ {age:.2f} s" if age is not None else "Heure de réception PC")
+        extras.append(f"Estimated sample age ≤ {age:.2f} s" if age is not None else "Host receipt time")
         self.detail.setText("  ·  ".join(filter(None, extras)))
         self.chart.append(state)
 
 
 class PropertiesOverview(QLabel):
-    """Affichage minimal pour un profil dépourvu de widget de mesures."""
+    """Basic readout for instruments without a dedicated measurement widget."""
 
     def __init__(self):
         super().__init__()
@@ -138,6 +139,6 @@ class PropertiesOverview(QLabel):
 
     def refresh(self, state):
         if state is None:
-            self.setText("Données indisponibles")
+            self.setText("No data available")
         else:
             self.setText("\n".join(f"{key}    {value}" for key, value in state.values.items()))

@@ -25,7 +25,7 @@ class SettingRow(QWidget):
             self.editor.setButtonSymbols(QAbstractSpinBox.ButtonSymbols.NoButtons)
             self.editor.valueChanged.connect(self._buttons)
         elif kind == "bool":
-            self.editor = QCheckBox("Activé")
+            self.editor = QCheckBox("Enabled")
             self.editor.toggled.connect(self._buttons)
         elif spec.choices:
             self.editor = QComboBox()
@@ -41,11 +41,11 @@ class SettingRow(QWidget):
         if kind in ("number", "int", "baud", "choice"):
             self.editor.setMaximumWidth(185)
             layout.addStretch(2)
-        self.save = QPushButton("Appliquer")
+        self.save = QPushButton("Apply")
         self.save.setVisible(kind != "readonly")
         self.save.clicked.connect(lambda: self.apply.emit(spec.key, self.value()))
         layout.addWidget(self.save)
-        self.clear = QPushButton("Effacer")
+        self.clear = QPushButton("Clear")
         self.clear.setVisible(kind == "secret")
         self.clear.clicked.connect(lambda: self.apply.emit(spec.key, ""))
         layout.addWidget(self.clear)
@@ -84,7 +84,7 @@ class SettingRow(QWidget):
             if kind == "secret":
                 if reset:
                     self.editor.clear()
-                self.editor.setPlaceholderText("Mot de passe enregistré" if target else "Aucun mot de passe")
+                self.editor.setPlaceholderText("Password saved" if target else "No password set")
                 self._secret_configured = bool(target)
                 self.current = ""
                 self._buttons()

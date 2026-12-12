@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lab-instruments"
-version = "0.1.0"
-description = "Pupitre et client Python pour les instruments Lab Assistant"
+dynamic = ["version"]
+description = "Desktop console and Python client for Lab Assistant instruments"
 requires-python = ">=3.11"
 dependencies = ["pyserial==3.5"]
 
@@ -18,3 +18,9 @@ lab-instruments = "lab_instruments.gui.app:main"
 
 [tool.setuptools.packages.find]
 include = ["lab_instruments*"]
+
+[tool.setuptools.dynamic]
+version = {attr = "lab_instruments.__version__"}
+
+[tool.setuptools.package-data]
+lab_instruments = ["RELEASE_NOTES.md"]

@@ -1,4 +1,4 @@
-"""Extension du moteur MDA logiciel de pymmcore-plus 0.19."""
+"""Software MDA engine extension for pymmcore-plus 0.19."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ logger = getLogger(__name__)
 
 
 class TemperatureMDAEngine(MDAEngine):
-    """Suit la consigne de chaque palier et annote les images avant exposition."""
+    """Applies temperature setpoints and records a pre-exposure sample for each image."""
 
     def __init__(
         self, core, session: DeviceSession, *,
@@ -26,7 +26,7 @@ class TemperatureMDAEngine(MDAEngine):
         super().__init__(core, use_hardware_sequencing=False)
         if not (all(isfinite(v) and v > 0 for v in (tolerance_c, timeout_s, max_age_s))
                 and isfinite(stable_s) and 0 <= stable_s < timeout_s):
-            raise ValueError("Tolérance, durée de stabilité ou délai invalide")
+            raise ValueError("Invalid temperature tolerance, stability duration or timeout")
         self.session = session
         self.tolerance_c = tolerance_c
         self.stable_s = stable_s
@@ -55,14 +55,14 @@ class TemperatureMDAEngine(MDAEngine):
         if self.failure:
             raise self.failure
         if self.mmcore.mda.status.cancel_requested:
-            raise SkipEvent(num_frames=0, reason="Acquisition annulée pendant l’attente thermique")
+            raise SkipEvent(num_frames=0, reason="Acquisition canceled while waiting for temperature stability")
         if not self._boot or state.boot_id != self._boot:
-            raise DeviceError("Le contrôleur a redémarré pendant l’acquisition")
+            raise DeviceError("The controller restarted during acquisition")
         age = state.age()
         if not state.measurement_valid or age is None or age > self.max_age_s:
-            raise DeviceError("Mesure thermique invalide ou trop ancienne")
+            raise DeviceError("The temperature measurement is invalid or stale")
         if state.values.get("running") is not True or state.values.get("trial_active"):
-            raise DeviceError("Le PID doit être actif en régulation")
+            raise DeviceError("The PID must be actively regulating temperature")
         return state
 
     def _send(self, operation, **args):
@@ -74,7 +74,7 @@ class TemperatureMDAEngine(MDAEngine):
                 self._send("renew")
             except DeviceError as error:
                 self.failure = error
-                logger.error("Perte de la session thermique pendant l’acquisition : %s", error)
+                logger.error("Lost the temperature session during acquisition (%s)", error)
                 self.mmcore.mda.cancel()
                 return
 
@@ -85,7 +85,7 @@ class TemperatureMDAEngine(MDAEngine):
             state = self._checked(self.session.read())
             actual = state.values.get("setpoint_c")
             if actual is None or not isclose(actual, self._target, abs_tol=0.01):
-                raise DeviceError("La consigne effective a changé")
+                raise DeviceError("The active setpoint changed")
             sample = state.sample_uptime_ms
             if sample is not None and (last_sample is None or sample > last_sample):
                 if last_sample is not None and sample - last_sample > 1000 * self.max_age_s:
@@ -98,13 +98,13 @@ class TemperatureMDAEngine(MDAEngine):
                     if sample - since >= 1000 * self.stable_s and monotonic() <= deadline:
                         return
             self._done.wait(0.25)
-        raise DeviceError("Le contrôleur n’a pas atteint le palier thermique dans le délai imparti")
+        raise DeviceError("The temperature did not stabilize before the timeout")
 
     def setup_event(self, event):
         if "temperature_c" in event.metadata:
             target = event.metadata["temperature_c"]
             if type(target) not in (int, float) or not isfinite(target):
-                raise DeviceError("La consigne du palier doit être un nombre fini en °C")
+                raise DeviceError("The temperature setpoint must be a finite number in °C")
             self._checked(self.session.read())
             # Keep the requested target for cleanup even if its acknowledgement times out.
             self._target = float(target)
@@ -123,9 +123,9 @@ class TemperatureMDAEngine(MDAEngine):
         if self._target is not None:
             actual, measured = state.values.get("setpoint_c"), state.values["temperature_c"]
             if actual is None or not isclose(actual, self._target, abs_tol=0.01):
-                raise DeviceError("La consigne effective a changé")
+                raise DeviceError("The active setpoint changed")
             if abs(measured - self._target) > self.tolerance_c:
-                raise DeviceError("La température est sortie du palier avant exposition")
+                raise DeviceError("Temperature left the tolerance band before exposure")
         for image, record, metadata in super().exec_event(event):
             metadata.setdefault("extra", {})["lab_temperature"] = {
                 "device": self.session.device.name,
@@ -148,7 +148,7 @@ class TemperatureMDAEngine(MDAEngine):
                 try:
                     self._send("release")
                 except DeviceError as error:
-                    logger.error("Le contrôleur n’a pas confirmé la libération de la consigne : %s", error)
+                    logger.error("The controller did not confirm the setpoint release (%s)", error)
         finally:
             if self._owner:
                 self.session.release(self._owner)

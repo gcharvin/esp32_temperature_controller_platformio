@@ -10,11 +10,11 @@ Value = float | int | bool | str | None
 
 
 class DeviceError(RuntimeError):
-    """Échec de mesure, de configuration ou de communication."""
+    """A measurement, configuration or communication failed."""
 
 
 class DeviceTimeout(DeviceError):
-    """Aucune réponse attendue dans le délai imparti."""
+    """The expected response did not arrive in time."""
 
 
 @dataclass(frozen=True)
@@ -49,11 +49,12 @@ class Snapshot:
     sample_age_s: float | None = None
     received_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     received_monotonic: float = field(default_factory=monotonic)
+    trial_log: str | None = None
 
     def age(self) -> float | None:
         if self.sample_age_s is None:
             return None
-        return self.sample_age_s + monotonic() - self.received_monotonic
+        return self.sample_age_s + (monotonic() - self.received_monotonic)
 
 
 class Device(Protocol):
@@ -62,12 +63,12 @@ class Device(Protocol):
 
     def read(self) -> Snapshot: ...
     def write(self, key: str, value: Value) -> None: ...
-    def action(self, operation: str, **args: Value) -> None: ...
+    def action(self, operation: str, **args: Value) -> dict | None: ...
     def close(self) -> None: ...
 
 
 class DeviceSession:
-    """Sérialise les accès d’un pupitre et d’une acquisition au même appareil."""
+    """Coordinates access to an instrument shared by the console and acquisition engine."""
 
     def __init__(self, device: Device):
         self.device = device
@@ -82,9 +83,9 @@ class DeviceSession:
 
     def _check(self, owner: str | None = None, *, write: bool = False) -> None:
         if self._closed:
-            raise DeviceError("Session fermée")
+            raise DeviceError("Session closed")
         if (owner is not None or write) and owner != self._owner:
-            raise DeviceError("Le microscope utilise cet instrument")
+            raise DeviceError("The microscope is using this instrument")
 
     def read(self) -> Snapshot:
         with self._lock:
@@ -97,17 +98,19 @@ class DeviceSession:
             self.device.write(key, value)
             return self.device.read()
 
-    def action(self, operation: str, *, owner: str | None = None, **args: Value) -> None:
+    def action(self, operation: str, *, owner: str | None = None, **args: Value) -> dict | None:
         with self._lock:
             self._check(owner, write=operation != "stop")
-            self.device.action(operation, **args)
+            return self.device.action(operation, **args)
 
     def claim(self, owner: str) -> Snapshot:
         with self._lock:
             self._check(write=True)
             if not self.device.profile.acquisition:
-                raise DeviceError("Consignes d’acquisition indisponibles pour ce profil")
+                raise DeviceError("This profile does not support acquisition setpoints")
             state = self.device.read()
+            if state.values.get("trial_phase") in ("pending", "baseline", "heating", "cooling"):
+                raise DeviceError("A heat trial is in progress")
             self._owner = owner
             return state
 
