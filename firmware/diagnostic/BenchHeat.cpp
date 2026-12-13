@@ -1,7 +1,12 @@
 #include "BenchHeat.h"
 #include "BenchAdc.h"
-#include "../temperature/Ntc.h"
+#include "Ntc.h"
 #include <PID_v2.h>
+#include <driver/gpio.h>
+#include <esp_arduino_version.h>
+#ifdef BENCH_ESPHOME
+#include <esp_timer.h>
+#endif
 
 namespace bench {
 namespace {
@@ -24,9 +29,66 @@ uint32_t trialStartedAt = 0, coastStartedAt = 0;
 float trialCeiling = NAN;
 bool coasting = false;
 
+#ifdef BENCH_ESPHOME
+// Native ESPHome services can occupy the main loop, including during an update.
+// The timer only revokes the hardware enable. The main loop handles the fault and PID.
+portMUX_TYPE enableLock = portMUX_INITIALIZER_UNLOCKED;
+esp_timer_handle_t enableWatchdog = nullptr;
+int64_t sampleStartedUs = 0;
+int64_t enableDeadlineUs = 0;
+const char *enableFault = nullptr;
+
+void checkEnableWatchdog(void *) {
+    portENTER_CRITICAL(&enableLock);
+    if (enableDeadlineUs) {
+        if (gpio_get_level(gpio_num_t(faultPin)) == 0) enableFault = "FAULT_N active";
+        else if (esp_timer_get_time() >= enableDeadlineUs) enableFault = "Stale temperature";
+        if (enableFault) {
+            gpio_set_level(gpio_num_t(enablePin), 0);
+            enableDeadlineUs = 0;
+        }
+    }
+    portEXIT_CRITICAL(&enableLock);
+}
+
+bool beginEnableWatchdog() {
+    esp_timer_create_args_t config{};
+    config.callback = checkEnableWatchdog;
+    config.name = "heater-enable";
+    if (esp_timer_create(&config, &enableWatchdog) != ESP_OK) return false;
+    if (esp_timer_start_periodic(enableWatchdog, 10000) == ESP_OK) return true;
+    esp_timer_delete(enableWatchdog);
+    return false;
+}
+
+const char *takeEnableFault() {
+    portENTER_CRITICAL(&enableLock);
+    const char *reason = enableFault;
+    enableFault = nullptr;
+    portEXIT_CRITICAL(&enableLock);
+    return reason;
+}
+#endif
+
+bool writeDuty(uint8_t value) {
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    return ledcWriteChannel(pwmChannel, value);
+#else
+    ledcWrite(pwmChannel, value);
+    return true;
+#endif
+}
+
 void inhibit() {
+#ifdef BENCH_ESPHOME
+    portENTER_CRITICAL(&enableLock);
+    gpio_set_level(gpio_num_t(enablePin), 0);
+    enableDeadlineUs = 0;
+    portEXIT_CRITICAL(&enableLock);
+#else
     digitalWrite(enablePin, LOW);
-    if (pwmReady) ledcWrite(pwmChannel, 0);
+#endif
+    if (pwmReady) writeDuty(0);
 }
 
 void failTrial(const char *reason) {
@@ -96,6 +158,10 @@ uint8_t sampleTrial(uint32_t now) {
 }
 
 bool checkRun(uint32_t now) {
+#ifdef BENCH_ESPHOME
+    const char *fault = takeEnableFault();
+    if (status.running && fault) stopRun(fault);
+#endif
     if (!status.running) return false;
     if (uint32_t(now - measuredAt) >= staleMs) stopRun("Stale temperature");
     else if (digitalRead(faultPin) == LOW) stopRun("FAULT_N active");
@@ -143,17 +209,24 @@ const char *heatingFault(const temperature::Settings &settings) {
 }
 
 bool beginHeat() {
-    digitalWrite(enablePin, LOW);
-    digitalWrite(pwmPin, LOW);
+    gpio_set_level(gpio_num_t(enablePin), 0);
+    gpio_set_level(gpio_num_t(pwmPin), 0);
     pinMode(enablePin, OUTPUT);
     pinMode(pwmPin, OUTPUT);
     pinMode(faultPin, INPUT);
+#if ESP_ARDUINO_VERSION_MAJOR >= 3
+    pwmReady = ledcAttachChannel(pwmPin, pwmHz, pwmBits, pwmChannel);
+#else
     pwmReady = ledcSetup(pwmChannel, pwmHz, pwmBits) > 0;
     if (pwmReady) {
         ledcWrite(pwmChannel, 0);
         ledcAttachPin(pwmPin, pwmChannel);
     }
+#endif
     inhibit();
+#ifdef BENCH_ESPHOME
+    pwmReady = pwmReady && beginEnableWatchdog();
+#endif
     pid.SetSampleTime(sampleMs);
     pid.SetOutputLimits(0, maxPercent);
     return pwmReady;
@@ -185,6 +258,9 @@ bool serviceHeat(uint32_t now) {
 
 void sampleHeat(uint32_t now, const temperature::Settings &settings, bool logSample) {
     inhibit();
+#ifdef BENCH_ESPHOME
+    sampleStartedUs = esp_timer_get_time();
+#endif
     lastSampleAt = now;
     measureTemperature(settings);
     measuredAt = now;
@@ -236,8 +312,24 @@ void sampleHeat(uint32_t now, const temperature::Settings &settings, bool logSam
 
 void applyHeat() {
     if (checkRun(millis()) && duty) {
-        ledcWrite(pwmChannel, duty);
+        if (!writeDuty(duty)) {
+            pwmReady = false;
+            stopRun("PWM fault");
+            return;
+        }
+#ifdef BENCH_ESPHOME
+        const int64_t deadline = sampleStartedUs + int64_t(staleMs) * 1000;
+        portENTER_CRITICAL(&enableLock);
+        if (enableFault == nullptr && deadline > esp_timer_get_time() &&
+            gpio_get_level(gpio_num_t(faultPin)) != 0) {
+            enableDeadlineUs = deadline;
+            gpio_set_level(gpio_num_t(enablePin), 1);
+        }
+        portEXIT_CRITICAL(&enableLock);
+        checkRun(millis());
+#else
         digitalWrite(enablePin, HIGH);
+#endif
     }
 }
 

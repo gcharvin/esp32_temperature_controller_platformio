@@ -39,7 +39,7 @@ class NoirbleuLabInstrument extends HTMLElement {
     const shell = element("main", null, "workspace instrument-workspace");
     shell.innerHTML = `
       <header class="masthead">
-        <a href="/lab-assistant/home">Lab Assistant</a>
+        <a href="/lab-assistant/home">Dashboard</a>
         <h1>Instrument</h1>
       </header>
       <nav class="instrument-tabs" aria-label="Instrument views"></nav>

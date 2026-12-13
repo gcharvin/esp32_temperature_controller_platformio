@@ -1,0 +1,144 @@
+esphome:
+  name: temperature-controller
+  friendly_name: Temperature Controller
+  min_version: 2026.11.3
+  build_flags:
+    - -DBENCH_ESPHOME
+  includes:
+    - ../temperature/Settings.h
+    - ../temperature/Ntc.h
+    - ../diagnostic/BenchAdc.h
+    - ../diagnostic/BenchDisplay.h
+    - ../diagnostic/BenchHeat.h
+    - ../diagnostic/BenchHeat.cpp
+    - ../diagnostic/BenchLcd.h
+    - ../diagnostic/BenchNetwork.h
+    - ../diagnostic/BenchNetwork.cpp
+    - ../diagnostic/BenchPc.h
+    - ../diagnostic/BenchPc.cpp
+    - ../diagnostic/BenchPolicy.h
+    - ../diagnostic/pid_bench.cpp
+    - BenchApp.h
+  libraries:
+    - Wire
+    - Preferences
+    - PID_v2=https://github.com/imax9000/Arduino-PID-Library.git#e9472b4981683d7b2060a522b9e1f60e753082b3
+    - bblanchon/ArduinoJson@7.4.3
+  on_boot:
+    priority: 800
+    then:
+      - lambda: bench::setupController();
+  on_loop:
+    then:
+      - lambda: bench::serviceController();
+  on_shutdown:
+    priority: 800
+    then:
+      - lambda: bench::stopController();
+
+# The shared bench drivers own I²C and the USB bridge in this target.
+esp32:
+  board: nodemcu-32s
+  framework:
+    type: arduino
+    sdkconfig_options:
+      CONFIG_ESP_CONSOLE_NONE: "y"
+
+logger:
+  baud_rate: 0
+
+wifi:
+  reboot_timeout: 0s
+  ap:
+    ssid: Temperature Controller Setup
+    password: !secret controller_ap_password
+
+captive_portal:
+
+api:
+  encryption:
+    key: !secret controller_api_key
+  reboot_timeout: 0s
+
+ota:
+  - platform: esphome
+    password: !secret controller_ota_password
+    on_begin: &ota_begin
+      then:
+        - lambda: bench::beginNetworkUpdate();
+    on_end: &ota_end
+      then:
+        - lambda: bench::stopController();
+    on_error: &ota_error
+      then:
+        - lambda: bench::cancelNetworkUpdate();
+    on_abort: &ota_abort
+      then:
+        - lambda: bench::cancelNetworkUpdate();
+
+  - platform: web_server
+    on_begin: *ota_begin
+    on_end: *ota_end
+    on_error: *ota_error
+    on_abort: *ota_abort
+
+time:
+  - platform: sntp
+    timezone: Europe/Paris
+
+sensor:
+  - platform: template
+    name: Temperature NTC
+    device_class: temperature
+    state_class: measurement
+    unit_of_measurement: "°C"
+    accuracy_decimals: 2
+    update_interval: 1s
+    lambda: return bench::currentTemperature();
+  - platform: template
+    name: Heating duty
+    unit_of_measurement: "%"
+    accuracy_decimals: 1
+    update_interval: 1s
+    lambda: return bench::heatStatus().requestedPercent;
+
+binary_sensor:
+  - platform: template
+    name: PID running
+    lambda: return bench::heatStatus().running;
+  - platform: template
+    name: NTC valid
+    lambda: return std::isfinite(bench::currentTemperature());
+  - platform: template
+    name: USB acquisition
+    lambda: return bench::pcAcquisitionActive();
+
+text_sensor:
+  - platform: template
+    name: Control status
+    update_interval: 1s
+    lambda: return {bench::heatStatus().message};
+
+number:
+  - platform: template
+    id: controller_setpoint
+    name: Temperature setpoint
+    device_class: temperature
+    unit_of_measurement: "°C"
+    min_value: 5
+    max_value: 39
+    step: 0.1
+    update_interval: 1s
+    lambda: return bench::effectiveSetpoint();
+    set_action:
+      - lambda: |-
+          if (!bench::setRemoteSetpoint(x)) {
+            ESP_LOGW("controller", "Setpoint declined by the temperature controller");
+          }
+          id(controller_setpoint).publish_state(bench::effectiveSetpoint());
+
+button:
+  - platform: template
+    name: Stop heating
+    on_press:
+      - lambda: bench::stopController();

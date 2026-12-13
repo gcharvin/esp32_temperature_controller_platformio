@@ -3,6 +3,8 @@ lab_assistant:
 
 frontend:
   themes: !include_dir_merge_named themes
+  extra_module_url:
+    - /local/lab-assistant/branding.js?v=1
 
 automation: !include automations.yaml
 script: !include scripts.yaml
@@ -11,14 +13,14 @@ scene: !include scenes.yaml
 lovelace:
   resource_mode: yaml
   resources:
-    - url: /local/lab-assistant/home.js?v=6
+    - url: /local/lab-assistant/home.js?v=7
       type: module
-    - url: /local/lab-assistant/instrument.js?v=3
+    - url: /local/lab-assistant/instrument.js?v=4
       type: module
   dashboards:
     lab-assistant:
       mode: yaml
       filename: noirbleu-dashboard.yaml
-      title: Lab Assistant
+      title: Dashboard
       icon: mdi:flask-outline
       show_in_sidebar: true

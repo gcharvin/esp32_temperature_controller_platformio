@@ -15,7 +15,7 @@ from lab_instruments.temperature import BENCH
 
 from .client import InstrumentClient
 from .const import CONF_SOURCE, DOMAIN, SOURCE_ESPHOME, SOURCE_SERIAL
-from .esphome import temperature_sample
+from .esphome import set_temperature, temperature_sample
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -54,12 +54,15 @@ class InstrumentCoordinator(DataUpdateCoordinator[Snapshot]):
 
     async def async_set_setting(self, key: str, value) -> None:
         async with self.lock:
-            if self.client is None or not self.last_update_success:
+            if not self.last_update_success or (self.esphome_entity and key != "setpoint"):
                 raise HomeAssistantError("The instrument is unavailable.")
             if any(spec.key == key and spec.stopped_only for spec in self.settings) and self.data.values.get("running"):
                 raise HomeAssistantError("Stop the PID before changing this setting.")
             try:
-                state = await self.hass.async_add_executor_job(self.client.set_setting, key, value)
+                if self.esphome_entity:
+                    state = await set_temperature(self.hass, self.esphome_entity, float(value))
+                else:
+                    state = await self.hass.async_add_executor_job(self.client.set_setting, key, value)
             except (DeviceError, OSError) as exc:
                 raise HomeAssistantError(str(exc)) from exc
             self.async_set_updated_data(state)

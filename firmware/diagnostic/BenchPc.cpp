@@ -1,5 +1,7 @@
 #include "BenchPc.h"
+#ifndef BENCH_ESPHOME
 #include "BenchOta.h"
+#endif
 #include <ArduinoJson.h>
 #include <esp_attr.h>
 #include <esp_system.h>
@@ -75,8 +77,15 @@ void fillState(JsonObject result, const PcContext &ctx) {
     values["ap_mac"] = active.apMac;
     values["network_notice"] = ctx.networkNotice;
     values["control_storage_fault"] = ctx.storageFault;
+#ifdef BENCH_ESPHOME
+    values["wifi_tools"] = true;
+    values["ota_supported"] = false;
+    values["firmware"] = "esphome";
+    values["control_owner"] = owner[0] ? "usb" : nullptr;
+#else
     values["wifi_tools"] = true;
     values["ota_supported"] = true;
+#endif
     result["boot_id"] = bootId;
     result["uptime_ms"] = now;
     result["sample_uptime_ms"] = heat.sampleAt;
@@ -89,14 +98,18 @@ void fillState(JsonObject result, const PcContext &ctx) {
     config["beta"] = ctx.control.beta;
     config["ssid"] = net.ssid;
     config["password_set"] = bool(net.password[0]);
+#ifndef BENCH_ESPHOME
     config["ap_enabled"] = bool(net.apEnabled);
     config["ap_ssid"] = net.apSsid;
     config["ap_password_set"] = bool(net.apPassword[0]);
     config["ap_channel"] = net.apChannel;
+#endif
     config["baud"] = net.baud;
     config["framing"] = serialFrames[net.framing];
     config["mqtt_enabled"] = bool(net.mqttEnabled);
+#ifndef BENCH_ESPHOME
     config["ota_key_set"] = otaKeyConfigured();
+#endif
 }
 
 bool validNumber(JsonVariantConst value, float minimum, float maximum) {
@@ -124,6 +137,7 @@ const char *setNetwork(const char *key, JsonVariantConst value, const PcContext 
         if (!copyText(value, next.ssid)) return "Invalid SSID";
     } else if (strcmp(key, "password") == 0) {
         if (!copyText(value, next.password)) return "Invalid password";
+#ifndef BENCH_ESPHOME
     } else if (strcmp(key, "ap_ssid") == 0) {
         if (!copyText(value, next.apSsid)) return "Invalid SSID";
     } else if (strcmp(key, "ap_password") == 0) {
@@ -141,6 +155,7 @@ const char *setNetwork(const char *key, JsonVariantConst value, const PcContext 
         next.apEnabled = value.as<bool>();
     } else if (strcmp(key, "mqtt_enabled") == 0 && value.is<bool>()) {
         next.mqttEnabled = value.as<bool>();
+#endif
     } else {
         return "Unknown setting or invalid value type";
     }
@@ -354,7 +369,9 @@ void servicePcControl(uint32_t now) {
             esp_restart();
         }
     }
+#ifndef BENCH_ESPHOME
     serviceWifiScan();
+#endif
     if (trialToken[0]) {
         if (trialInProgress() && uint32_t(now - trialContactAt) >= trialTimeoutMs) cancelHeatTrial("PC connection lost");
         if (!trialInProgress()) trialToken[0] = 0;

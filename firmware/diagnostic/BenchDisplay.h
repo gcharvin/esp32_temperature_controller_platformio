@@ -299,7 +299,10 @@ private:
         };
         static constexpr Item calibration[] = {Item::Back, Item::AutoTune, Item::RestoreGains};
         static constexpr Item network[] = {
-            Item::Back, Item::Info, Item::Station, Item::AccessPoint, Item::Mqtt, Item::Serial,
+            Item::Back, Item::Info,
+#ifndef BENCH_ESPHOME
+            Item::Station, Item::AccessPoint, Item::Mqtt, Item::Serial,
+#endif
         };
         static constexpr Item station[] = {Item::Back, Item::Ssid, Item::Password};
         static constexpr Item ap[] = {

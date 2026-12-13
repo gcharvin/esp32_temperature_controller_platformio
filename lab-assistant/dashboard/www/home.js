@@ -228,7 +228,8 @@ class NoirbleuLabHome extends HTMLElement {
         </div>`;
     } else if (this.#source === "esphome") {
       const candidates = this.#registry.filter(({ platform, entity_id }) =>
-        platform === "esphome" && this.#hass.states[entity_id]?.attributes.device_class === "temperature"
+        platform === "esphome" && entity_id.startsWith("sensor.") &&
+        this.#hass.states[entity_id]?.attributes.device_class === "temperature"
       );
       if (candidates.length) {
         const control = node("label", "", "Temperature sensor");

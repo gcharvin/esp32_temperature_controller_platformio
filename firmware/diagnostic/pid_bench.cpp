@@ -3,22 +3,31 @@
 #include "BenchAdc.h"
 #include "BenchNetwork.h"
 #include "BenchPc.h"
+#ifdef BENCH_ESPHOME
+#include "BenchApp.h"
+#else
 #include "BenchOta.h"
+#endif
 #include <Preferences.h>
 #include <Wire.h>
 
 namespace {
 bench::BenchDisplay display;
 temperature::Settings settings;
-bench::NetworkSettings networkSettings, savedNetworkSettings;
+bench::NetworkSettings networkSettings;
+#ifndef BENCH_ESPHOME
+bench::NetworkSettings savedNetworkSettings;
+#endif
 bench::NetworkStatus networkStatus;
 Preferences preferences;
 constexpr char settingsKey[] = "settings-v1";
 constexpr char backlightKey[] = "lcd-light";
 constexpr char gainsKey[] = "pid-before-v1";
+constexpr char otaStoppedKey[] = "ota-stopped";
+#ifndef BENCH_ESPHOME
 constexpr char networkKey[] = "network-v1";
 constexpr char otaKeyName[] = "ota-key-v1";
-constexpr char otaStoppedKey[] = "ota-stopped";
+#endif
 constexpr uint32_t bootPageMs = 500;
 constexpr uint8_t lightSensorAddress = 0x23;
 enum class BootStage { Ntc, Optional, Output, Summary, Finish, Done };
@@ -151,6 +160,7 @@ bool loadSettings() {
     return true;
 }
 
+#ifndef BENCH_ESPHOME
 bool loadNetworkSettings() {
     if (!preferences.isKey(networkKey)) return true;
     bench::NetworkSettings saved;
@@ -160,6 +170,7 @@ bool loadNetworkSettings() {
     savedNetworkSettings = saved;
     return true;
 }
+#endif
 
 void commandFromPc(bench::HeatCommand command) {
     startupPending = false;
@@ -196,6 +207,12 @@ bool saveBacklight(bool enabled) {
 }
 
 bool saveNetwork(const bench::NetworkSettings &next) {
+#ifdef BENCH_ESPHOME
+    bench::pauseHeatOutput();
+    if (!bench::saveStationWifi(next)) return false;
+    bench::readStationWifi(networkSettings);
+    return true;
+#else
     bench::pauseHeatOutput();
     if (preferences.putBytes(networkKey, &next, sizeof(next)) != sizeof(next)) {
         networkSettings = savedNetworkSettings;
@@ -205,13 +222,19 @@ bool saveNetwork(const bench::NetworkSettings &next) {
     networkSettings = savedNetworkSettings = next;
     networkNotice = "Restart to apply";
     return true;
+#endif
 }
 
 bool saveOtaKey(const char *key) {
+#ifdef BENCH_ESPHOME
+    (void) key;
+    return false;
+#else
     bool saved;
     if (key[0]) saved = preferences.putString(otaKeyName, key) == strlen(key);
     else saved = !preferences.isKey(otaKeyName) || preferences.remove(otaKeyName);
     return saved && bench::configureOtaKey(key);
+#endif
 }
 
 UpdatePreparation beginFirmwareUpdate(UpdateMode mode) {
@@ -231,6 +254,7 @@ void endFirmwareUpdate() {
     display.resumeAfterFlash(backlightEnabled);
 }
 
+#ifndef BENCH_ESPHOME
 bool prepareOtaUpdate() {
     if (bootStage != BootStage::Done || beginFirmwareUpdate(UpdateMode::Ota) == UpdatePreparation::Busy)
         return false;
@@ -244,8 +268,9 @@ void finishFailedOta() {
     endFirmwareUpdate();
     display.showNotice("OTA update failed");
 }
+#endif
 
-void handlePcLine(const char *line) {
+void handleControllerLine(const char *line) {
     if (strcmp(line, "FLASH PREPARE") == 0) {
         switch (beginFirmwareUpdate(UpdateMode::Usb)) {
             case UpdatePreparation::Ready: Serial.println("FLASH READY"); break;
@@ -255,6 +280,9 @@ void handlePcLine(const char *line) {
         return;
     }
     if (updateMode != UpdateMode::None || bootStage != BootStage::Done) return;
+#ifdef BENCH_ESPHOME
+    bench::readStationWifi(networkSettings);
+#endif
     bench::handlePcLine(line, {settings, networkSettings, networkStatus, ambientC,
                               storageFault, networkNotice, backlightEnabled,
                               saveControlFromPc, saveNetwork, saveOtaKey, saveBacklight, commandFromPc,
@@ -264,7 +292,8 @@ void handlePcLine(const char *line) {
 
 constexpr bench::BenchDisplay::Field bench::BenchDisplay::fields_[];
 
-void setup() {
+namespace bench {
+void setupController() {
     pwmInitialized = bench::beginHeat();
     Wire.begin(21, 22, 100000);
     Wire.setTimeOut(10);
@@ -276,12 +305,16 @@ void setup() {
     display.setBacklight(backlightEnabled);
     display.showSystemPage("Startup check", "Checking sensors...", "", "");
     startLightProbe();
+#ifndef BENCH_ESPHOME
     if (!loadNetworkSettings()) networkNotice = "Network read failed";
+#endif
     Serial.setTxBufferSize(2048);
     Serial.begin(networkSettings.baud, bench::serialFrameCodes[networkSettings.framing]);
     bench::beginPc();
     bench::beginNetwork(networkSettings);
+#ifndef BENCH_ESPHOME
     bench::configureOtaKey(preferences.getString(otaKeyName, "").c_str());
+#endif
     const bool otaStopped = preferences.getBool(otaStoppedKey, false);
     if (otaStopped) preferences.remove(otaStoppedKey);
     const bool keepStopped = bench::consumePcRestart() || otaStopped;
@@ -292,23 +325,26 @@ void setup() {
                   storageFault ? "Control save failed" : "");
 }
 
-void loop() {
+void serviceController() {
     const uint32_t now = millis();
     const bool sampleDue = bench::serviceHeat(now);
     bench::servicePcControl(now);
+#ifndef BENCH_ESPHOME
     bench::serviceOta(prepareOtaUpdate, finishFailedOta);
-    bench::serviceSerial(handlePcLine);
+#endif
+    bench::serviceSerial(handleControllerLine);
     if (updateMode != UpdateMode::None) {
         if (updateMode == UpdateMode::Ota || uint32_t(millis() - usbFlashPreparedAt) < usbFlashWaitMs) {
-            delay(1);
             return;
         }
         endFirmwareUpdate();
     }
     if (serviceBootCheck(now)) {
-        delay(1);
         return;
     }
+#ifdef BENCH_ESPHOME
+    const auto previous = settings;
+#endif
     const bool wasEnabled = settings.enabled == 1;
     auto command = display.update(now, bench::heatStatus(), settings, networkSettings, backlightEnabled);
     if (command != bench::HeatCommand::None) startupPending = false;
@@ -319,15 +355,28 @@ void loop() {
     }
     bench::commandHeat(command);
     if (display.takeRestoreGains()) {
-        startupPending = false;
-        bench::commandHeat(bench::HeatCommand::Stop);
-        const char *error = restorePreviousGains();
-        const char *result = error ? error : "PID gains restored";
-        display.showNotice(result);
-        Serial.println(result);
+#ifdef BENCH_ESPHOME
+        if (bench::pcAcquisitionActive() || bench::heatStatus().running || bench::trialInProgress()) {
+            display.showNotice("Stop before restore");
+        } else
+#endif
+        {
+            startupPending = false;
+            bench::commandHeat(bench::HeatCommand::Stop);
+            const char *error = restorePreviousGains();
+            const char *result = error ? error : "PID gains restored";
+            display.showNotice(result);
+            Serial.println(result);
+        }
     }
 
     if (display.takeControlChange()) {
+#ifdef BENCH_ESPHOME
+        if (bench::pcAcquisitionActive() && settings.enabled) {
+            settings = previous;
+            display.showNotice("USB acquisition");
+        } else
+#endif
         saveControl(settings, wasEnabled);
     }
     bool newBacklight;
@@ -351,5 +400,55 @@ void loop() {
         bench::applyHeat();
     }
     bench::flushPcReply();
+}
+
+#ifdef BENCH_ESPHOME
+void stopController() {
+    commandFromPc(HeatCommand::Stop);
+    clearPcTarget();
+    pauseHeatOutput();
+}
+
+void beginNetworkUpdate() {
+    stopController();
+    updateMode = UpdateMode::Ota;
+    if (preferences.putBool(otaStoppedKey, true) != 1) {
+        Serial.println("Could not save post-OTA stop");
+    }
+    display.showFlashing();
+}
+
+void cancelNetworkUpdate() {
+    if (updateMode != UpdateMode::Ota) return;
+    preferences.remove(otaStoppedKey);
+    endFirmwareUpdate();
+    display.showNotice("OTA update failed");
+}
+
+float currentTemperature() {
+    const auto &heat = heatStatus();
+    return heat.probe == ProbeState::Valid && uint32_t(millis() - heat.sampleAt) < 500 ? heat.celsius : NAN;
+}
+
+float effectiveSetpoint() { return effectivePcTarget(settings.setpoint); }
+
+bool setRemoteSetpoint(float celsius) {
+    if (bootStage != BootStage::Done || updateMode != UpdateMode::None ||
+        pcAcquisitionActive() || acquisitionProgramRunning() || trialInProgress() ||
+        !isfinite(celsius) || celsius < temperature::minimumSetpoint ||
+        celsius > settings.maxTemperature - temperature::setpointMargin) return false;
+    if (celsius == settings.setpoint) return true;
+    auto next = settings;
+    next.setpoint = celsius;
+    return saveControlFromPc(next);
+}
+#endif
+}
+
+#ifndef BENCH_ESPHOME
+void setup() { bench::setupController(); }
+void loop() {
+    bench::serviceController();
     delay(1);
 }
+#endif

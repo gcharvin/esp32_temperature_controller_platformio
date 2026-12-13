@@ -65,4 +65,6 @@ class InstrumentWifiView(HomeAssistantView):
             return self.json_message(str(error), 409)
         except OSError:
             return self.json_message("The serial connection was interrupted. Check the settings over USB before restarting.", 409)
-        return self.json({"restart_required": True})
+        return self.json({
+            "restart_required": coordinator.data.values.get("firmware") != "esphome",
+        })

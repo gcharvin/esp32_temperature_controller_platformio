@@ -55,4 +55,8 @@ const WifiScan &wifiScan();
 void startWifiScan();
 void serviceWifiScan();
 bool validNetworkSettings(const NetworkSettings &settings);
+#ifdef BENCH_ESPHOME
+void readStationWifi(NetworkSettings &settings);
+bool saveStationWifi(const NetworkSettings &settings);
+#endif
 }

@@ -175,11 +175,19 @@ export function wifiForm(hass, path, status, { accessPoint = false, onBusy = () 
     let saved = false;
     message("Saving to the controller over USB…");
     try {
-      await hass.callApi("POST", path, payload);
+      const result = await hass.callApi("POST", path, payload);
       saved = true;
-      ip.textContent = connectionText({ restart_required: true });
-      if (restartNow) await restart(true);
-      else message("Saved. Restart the controller when it is safe to apply the settings.");
+      if (restartNow) {
+        await restart(true);
+      } else if (result.restart_required) {
+        ip.textContent = connectionText({ restart_required: true });
+        message("Saved. Restart the controller when it is safe to apply the settings.");
+      } else {
+        ip.textContent = "Waiting for the controller’s Wi-Fi address…";
+        message("Saved. The controller is applying the settings over USB.");
+        const current = await hass.callApi("GET", path).catch(() => null);
+        if (current?.wifi_ip) ip.textContent = connectionText(current);
+      }
     } catch (error) {
       const reason = error.body?.message || (saved ? "Restart could not be confirmed." : "Saving could not be confirmed.");
       message(saved ? `Settings saved. ${reason}` : reason, true);

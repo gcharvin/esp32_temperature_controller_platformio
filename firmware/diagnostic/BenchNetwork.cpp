@@ -1,20 +1,31 @@
 #include "BenchNetwork.h"
-#include <WiFi.h>
 #include <esp_mac.h>
-#include <esp_wifi.h>
 #include <sys/time.h>
 #include <time.h>
+#ifdef BENCH_ESPHOME
+#include "esphome/core/defines.h"
+#ifdef USE_WIFI
+#include "esphome/components/wifi/wifi_component.h"
+#include <esp_netif.h>
+#include <esp_wifi.h>
+#endif
+#else
+#include <WiFi.h>
+#include <esp_wifi.h>
+#endif
 
 namespace bench {
 namespace {
-bool apStarted = false;
 constexpr char timeZone[] = "CET-1CEST,M3.5.0,M10.5.0/3";
 constexpr uint32_t linkTimeoutMs = 30000;
 bool labSeen = false, pcSeen = false, programRunning = false;
 uint32_t lastLabAt = 0, lastPcAt = 0;
 WifiScan scan;
+#ifndef BENCH_ESPHOME
+bool apStarted = false;
 wifi_mode_t modeBeforeScan = WIFI_MODE_NULL;
 uint32_t scanStartedAt = 0;
+#endif
 
 void handleSerialLine(const char *line, void (*extraCommand)(const char *)) {
     if (strcmp(line, "LINK LAB") == 0) {
@@ -69,6 +80,10 @@ bool validNetworkSettings(const NetworkSettings &settings) {
 void beginNetwork(const NetworkSettings &settings) {
     setenv("TZ", timeZone, 1);
     tzset();
+#ifdef BENCH_ESPHOME
+    // ESPHome configures Wi-Fi, AP and SNTP. Never start a second Wi-Fi stack.
+    (void) settings;
+#else
     const bool station = settings.ssid[0];
     const bool accessPoint = settings.apEnabled && settings.apSsid[0] &&
                              strlen(settings.apPassword) >= 8;
@@ -89,10 +104,48 @@ void beginNetwork(const NetworkSettings &settings) {
         WiFi.begin(settings.ssid, settings.password);
         configTzTime(timeZone, "pool.ntp.org");
     }
+#endif
 }
 
 const WifiScan &wifiScan() { return scan; }
 
+#ifdef BENCH_ESPHOME
+void readStationWifi(NetworkSettings &settings) {
+    const auto station = esphome::wifi::global_wifi_component->get_sta();
+    snprintf(settings.ssid, sizeof(settings.ssid), "%s", station.get_ssid().c_str());
+    snprintf(settings.password, sizeof(settings.password), "%s", station.get_password().c_str());
+}
+
+bool saveStationWifi(const NetworkSettings &settings) {
+    const size_t length = strlen(settings.password);
+    if (!settings.ssid[0] || (length != 0 && length < 8)) return false;
+    auto *wifi = esphome::wifi::global_wifi_component;
+    const auto previous = wifi->get_sta();
+    if (strcmp(previous.get_ssid().c_str(), settings.ssid) == 0 &&
+        strcmp(previous.get_password().c_str(), settings.password) == 0) return true;
+    wifi->save_wifi_sta(settings.ssid, settings.password);
+    if (wifi->is_connected()) esp_wifi_disconnect();
+    return true;
+}
+
+void startWifiScan() {
+    // Reuse the native scan, which also supplies the captive portal. Starting
+    // a second scan here would take over ESPHome's connection state machine.
+    const auto &nativeResults = esphome::wifi::global_wifi_component->get_scan_result();
+    scan.count = 0;
+    for (const auto &result : nativeResults) {
+        const auto ssid = result.get_ssid();
+        if (result.get_is_hidden() || ssid.empty()) continue;
+        bool seen = false;
+        for (uint8_t index = 0; index < scan.count; ++index) {
+            if (scan.networks[index].ssid == ssid.c_str()) seen = true;
+        }
+        if (!seen) scan.networks[scan.count++] = {String(ssid.c_str()), result.get_rssi()};
+        if (scan.count == WifiScan::capacity) break;
+    }
+    scan.state = scan.count ? WifiScan::State::Complete : WifiScan::State::Failed;
+}
+#else
 void startWifiScan() {
     if (scan.state == WifiScan::State::Running) return;
     scan.count = 0;
@@ -135,6 +188,7 @@ void serviceWifiScan() {
     WiFi.scanDelete();
     if (WiFi.getMode() != modeBeforeScan) WiFi.mode(modeBeforeScan);
 }
+#endif
 
 void serviceSerial(void (*extraCommand)(const char *)) {
     static char line[384]{};
@@ -159,9 +213,32 @@ bool acquisitionProgramRunning() { return programRunning; }
 
 NetworkStatus readNetworkStatus() {
     NetworkStatus state;
+#ifdef BENCH_ESPHOME
+#ifdef USE_WIFI
+    auto interfaceIp = [](const char *key) -> String {
+        auto *netif = esp_netif_get_handle_from_ifkey(key);
+        esp_netif_ip_info_t info{};
+        if (!netif || !esp_netif_is_netif_up(netif) ||
+            esp_netif_get_ip_info(netif, &info) != ESP_OK || !info.ip.addr) return {};
+        char ip[16];
+        snprintf(ip, sizeof(ip), IPSTR, IP2STR(&info.ip));
+        return String(ip);
+    };
+    wifi_ap_record_t station{};
+    state.wifiConnected = esp_wifi_sta_get_ap_info(&station) == ESP_OK;
+    if (state.wifiConnected) state.staIp = interfaceIp("WIFI_STA_DEF");
+    state.apIp = interfaceIp("WIFI_AP_DEF");
+    state.apStarted = !state.apIp.isEmpty();
+    wifi_sta_list_t clients{};
+    state.apHasClients = state.apStarted && esp_wifi_ap_get_sta_list(&clients) == ESP_OK && clients.num != 0;
+#endif
+#else
     state.wifiConnected = (WiFi.getMode() & WIFI_STA) && WiFi.status() == WL_CONNECTED;
     state.apStarted = apStarted;
     state.apHasClients = apStarted && WiFi.softAPgetStationNum() != 0;
+    if (state.wifiConnected) state.staIp = WiFi.localIP().toString();
+    if (state.apStarted) state.apIp = WiFi.softAPIP().toString();
+#endif
     const uint32_t uptime = millis();
     state.labLinked = labSeen && uint32_t(uptime - lastLabAt) < linkTimeoutMs;
     state.pcLinked = pcSeen && uint32_t(uptime - lastPcAt) < linkTimeoutMs;
@@ -176,8 +253,6 @@ NetworkStatus readNetworkStatus() {
             state.clock = formatted;
         }
     }
-    if (state.wifiConnected) state.staIp = WiFi.localIP().toString();
-    if (state.apStarted) state.apIp = WiFi.softAPIP().toString();
     static const String staMac = macAddress(ESP_MAC_WIFI_STA);
     static const String apMac = macAddress(ESP_MAC_WIFI_SOFTAP);
     state.staMac = staMac;

@@ -1,6 +1,6 @@
-title: Lab Assistant
+title: Dashboard
 views:
-  - title: Lab Assistant
+  - title: Dashboard
     path: home
     type: panel
     cards:

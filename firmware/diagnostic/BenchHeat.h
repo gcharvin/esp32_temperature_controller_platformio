@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-#include "../temperature/Settings.h"
+#include "Settings.h"
 
 namespace bench {
 enum class ProbeState { Unavailable, Open, Shorted, Invalid, Valid };

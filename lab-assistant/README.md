@@ -50,8 +50,8 @@ docker compose -f lab-assistant/compose.yaml up -d
 
 Open [Lab Assistant](http://127.0.0.1:18123/lab-assistant/home). On a new
 installation, Home Assistant opens its account onboarding first. After
-onboarding, select **Lab Assistant** in the sidebar. To make it the
-landing dashboard, select **Set as default** for Lab Assistant in
+onboarding, select **Dashboard** in the sidebar. To make it the
+landing dashboard, select **Set as default** for Dashboard in
 **Settings → Dashboards**.
 
 Under **Add an instrument**, choose **USB / RS-232**, **Wi-Fi · ESPHome**,
@@ -83,7 +83,7 @@ read-only from the checkout. Restart Home Assistant after changing the code.
 ### Windows
 
 Plug the controller into the PC and disconnect any Qt console or serial monitor
-using that port. Open **Lab Assistant → Add an instrument → USB / RS-232**.
+using that port. Open **Dashboard → Add an instrument → USB / RS-232**.
 Choose the detected Windows port, such as **COM4**. Use **Detect ports** to
 refresh after plugging in the instrument, then select **Test connection**.
 The relay keeps USB attached to Windows and is reachable on the WSL virtual
@@ -100,7 +100,7 @@ export LAB_ASSISTANT_SERIAL_DEVICE=/dev/ttyUSB0
 docker compose -f lab-assistant/compose.yaml -f lab-assistant/compose.serial.yaml up -d
 ```
 
-Open **Lab Assistant → Add an instrument → USB / RS-232**. The device path
+Open **Dashboard → Add an instrument → USB / RS-232**. The device path
 inside the container is `/dev/lab-assistant`. Use the controller's
 baud rate and framing, usually **115200, 8N1**. The form probes the real
 controller before creating the entry. Firmware with PC commands also
@@ -133,9 +133,12 @@ Ubuntu in the Compose command above. Detach it with
 ## Link a Wi-Fi instrument
 
 Pair the device using Home Assistant's official **ESPHome** integration.
-Then open **Lab Assistant → Add an instrument → Wi-Fi · ESPHome**, select
+Then open **Dashboard → Add an instrument → Wi-Fi · ESPHome**, select
 its temperature sensor and choose **Test connection**. This option reads
-the temperature entity supplied by ESPHome.
+the temperature entity supplied by ESPHome. If the same device exposes its
+**Temperature setpoint** number, the instrument’s **Control** tab changes
+that setpoint through Home Assistant and waits for the value confirmed by
+the controller. The USB instrument remains accessible in parallel.
 
 ## Update ESPHome firmware
 
