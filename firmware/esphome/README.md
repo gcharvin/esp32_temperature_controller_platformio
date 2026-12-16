@@ -44,6 +44,20 @@ les réglages du contrôleur avant la migration pour pouvoir les ressaisir.
   Planifier le transfert hors acquisition. Le pupitre désactive ses fonctions
   d’OTA propres au Bench PlatformIO.
 
+### À faire — Afficher la séquence USB sur le LCD
+
+Dès que le contrôleur accepte la première consigne temporaire de Lab Assistant,
+afficher `Sequence USB` sur l’écran principal, sans attendre une action sur
+l’encodeur. Garder cet indicateur pendant les paliers et les rampes, avec la
+température mesurée et la consigne active lisibles. Un PID qui régule seul
+ou une simple connexion USB ne doit pas déclencher cet affichage.
+
+Vérifier sur le banc que l’indicateur disparaît à la fin de la séquence,
+à l’annulation, à l’arrêt local et à l’expiration du bail. Les messages de
+défaut restent prioritaires. Si le LCD doit distinguer une séquence Lab
+Assistant d’une acquisition microscope, prévoir de transmettre cette
+information au firmware avec le bail USB.
+
 ### Compiler le firmware
 
 Renseigner le fichier local `firmware/esphome/secrets.yaml` avec
