@@ -1,0 +1,89 @@
+{
+  "case_mm": [
+    114,
+    150,
+    72
+  ],
+  "rear_center_x_z_mm": {
+    "POWER_24V": [
+      93,
+      23
+    ],
+    "HEATER": [
+      52,
+      45
+    ],
+    "NTC_PROBE": [
+      23,
+      21
+    ],
+    "USB": [
+      23,
+      45
+    ],
+    "SW1": [
+      93,
+      47
+    ]
+  },
+  "lid_center_x_y_mm": {
+    "encoder": [
+      85,
+      29
+    ],
+    "BH1750": [
+      32,
+      26.4
+    ]
+  },
+  "board_top_mm": {
+    "A": 8,
+    "B": 40
+  },
+  "rear_play_x_y_z_mm": [
+    0.35,
+    0.25,
+    0.35
+  ],
+  "collisions_mm3": {
+    "printed_fit": [],
+    "fit_A": [],
+    "fit_B": [],
+    "fit_LCD": [],
+    "fit_rear": [],
+    "fit_USB": [],
+    "fit_controls": [],
+    "rear_USB": [],
+    "rear_POWER_24V": [],
+    "rear_HEATER": [],
+    "rear_NTC_PROBE": [],
+    "rear_SW1": [],
+    "switch_wiring": [],
+    "TMP117_space": [],
+    "JST_A_J1": [],
+    "JST_A_J6": [],
+    "JST_A_J7": [],
+    "JST_B_J1": [],
+    "driver_J2.1": [],
+    "driver_J2.2": [],
+    "driver_J3.1": [],
+    "driver_J3.2": [],
+    "JST_B_J6": [],
+    "JST_B_J7": [],
+    "rotation_Clip_A_1": [],
+    "rotation_Clip_A_2": [],
+    "rotation_Clip_B_3": [],
+    "rotation_Clip_B_4": [],
+    "insert_LCD": [],
+    "insert_A": [],
+    "insert_B": [],
+    "slide_loaded_panel": [],
+    "blank_lid": [],
+    "lower_controls": [],
+    "latch_1": [],
+    "latch_2": [],
+    "latch_3": [],
+    "latch_4": [],
+    "load_BH1750": []
+  }
+}

@@ -14,6 +14,35 @@ Le PCB descend directement dans deux glissières épaisses, solidaires de la fa�
 
 L’encodeur repéré dans la nomenclature est le Bourns PEC11-4215F-S24. Les glissières laissent 20,8 mm entre leurs faces intérieures autour de l’axe. L’enveloppe CAO de 16 mm passe avec 2,4 mm de chaque côté, et son approche à l’horizontale depuis l’intérieur a été contrôlée. Le passage de la bague M7 a également été contrôlé. Tenir compte de la largeur réelle des soudures, des gaines et de la tolérance du trou imprimé.
 
+## Support rapporté du TMP117
+
+Le [support à imprimer](exports/parts_v17/04_Support_TMP117.stl) se monte sur la
+coque v0.17 existante, par les **7ᵉ et 10ᵉ ouïes de la rangée basse du flanc
+gauche**, comptées depuis la façade. Imprimer le support à plat, bossages vers
+le haut. La CAO correspond au module **Adafruit 4821** de la nomenclature,
+25,4 × 17,78 mm, avec des trous Ø2,5 mm espacés de 20,32 × 12,70 mm.
+[Plan Adafruit](https://learn.adafruit.com/adafruit-tmp117-high-accuracy-i2c-temperature-monitor/downloads)
+
+1. Introduire les deux écrous **M2** côté dos du support. Fixer le PCB par ses
+   deux trous du bas avec deux **M2 × 8 mm**, composants tournés vers l’intérieur
+   du boîtier. L’espace de 7 mm entre le PCB et la paroi laisse passer l’air.
+2. Mettre deux écrous **M2,5** dans les logements restants. Présenter le support
+   à l’intérieur, PCB vers le haut et axes des vis sur les ouïes indiquées.
+   Introduire de l’extérieur deux **M2,5 × 8 mm** avec rondelles **Ø6 mm** et
+   serrer légèrement. La coque ne demande aucun perçage.
+3. Raccorder le connecteur STEMMA QT tourné vers l’arrière à **A/J4** et ancrer
+   le faisceau avec un peu de mou. Pour extraire A par le dessus, débrancher le
+   TMP117 et déposer le support par les deux vis extérieures.
+
+La CAO vérifie le passage des vis, les dégagements en position montée, la
+réserve pour la fiche et le retrait du support. Contrôler l’ajustement des
+écrous et des vis sur la pièce imprimée. Pour une mesure d’ambiance, comparer
+avec un thermomètre extérieur après stabilisation du boîtier fermé sous tension.
+
+[Vue de montage](exports/preview_v17_TMP117.png) ·
+[Support STEP](exports/parts_v17/04_Support_TMP117.step) ·
+Régénération avec `uv run --script hardware/mechanical/build_tmp117_mount.py`.
+
 ## Façade arrière et câblage
 
 Les positions sont cotées depuis la gauche **vue de face**, puis depuis le fond extérieur de la coque en hauteur. Les faisceaux de puissance partent vers B et l’USB retourne vers la DevKit sur A.

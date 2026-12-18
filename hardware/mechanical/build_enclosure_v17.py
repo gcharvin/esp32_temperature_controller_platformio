@@ -39,16 +39,16 @@ def z_cylinder(x, y, z, radius, length):
     return cq.Workplane(obj=cq.Solid.makeCylinder(radius,length,cq.Vector(x,y,z)))
 
 
-def clip_lid(shell, lid):
+def clip_lid(shell, lid, width=WIDTH, underside=HEIGHT-WALL):
     arm_width = 7
     arm_thickness = 1.6
     hook_width = 7
     arm_x = 3.55
-    arm_top = HEIGHT-WALL
+    arm_top = underside
     latches = []
     for y in (22,126):
-        arm = box(arm_x,y,HEIGHT-15,arm_thickness,arm_width,12.5)
-        hook = (cq.Workplane('XZ',origin=(0,y+hook_width,HEIGHT-100))
+        arm = box(arm_x,y,arm_top-12,arm_thickness,arm_width,12.5)
+        hook = (cq.Workplane('XZ',origin=(0,y+hook_width,arm_top-97))
                 .polyline([(3.7,85),(1.9,87.6),(1.9,89),(3.7,89)])
                 .close().extrude(hook_width))
         # Taper the inside of the root into the lid to spread the load
@@ -62,8 +62,8 @@ def clip_lid(shell, lid):
         pivot = (arm_x+arm_thickness/2,y,arm_top)
         released = [shape.rotate(pivot,(pivot[0],y+1,arm_top),-10)
                     for shape in (arm,hook,root)]
-        window = box(-.1,y-.3,HEIGHT-15.3,WALL+.2,hook_width+.6,4.65)
-        mirror_plane = (WIDTH/2,0,0)
+        window = box(-.1,y-.3,arm_top-12.3,WALL+.2,hook_width+.6,4.65)
+        mirror_plane = (width/2,0,0)
         right_clip = clip.mirror('YZ',mirror_plane)
         lid = fuse([lid,clip,right_clip])
         shell = shell.cut(window).cut(window.mirror('YZ',mirror_plane))
@@ -86,7 +86,7 @@ def vent_walls(shell):
     return shell
 
 
-def edge_mounts(shell, boards):
+def edge_mounts(shell, boards, top=PCB_TOP, floor=WALL):
     """Four seats and two replaceable quarter-turn retainers per PCB."""
     clips = []
     for group, board in boards.items():
@@ -95,9 +95,9 @@ def edge_mounts(shell, boards):
             for end, (edge, sign) in enumerate(((bounds.ymin,-1),(bounds.ymax,1))):
                 pivot_y = edge+sign*2.9
                 low_y = min(edge+sign*5.25,edge-sign*1.35)
-                seat = box(x-2.5,low_y,WALL-.1,5,6.6,PCB_TOP-PCB_THICKNESS-WALL+.1)
+                seat = box(x-2.5,low_y,floor-.1,5,6.6,top-PCB_THICKNESS-floor+.1)
                 boss_y = min(edge+sign*5.25,edge+sign*.25)
-                boss = box(x-2.5,boss_y,WALL-.1,5,5,PCB_TOP+.35-WALL+.1)
+                boss = box(x-2.5,boss_y,floor-.1,5,5,top+.35-floor+.1)
                 shell = fuse([shell,seat,boss])
                 if side != end:
                     # Wrap the two free corners. One diagonal pair stops both
@@ -107,14 +107,14 @@ def edge_mounts(shell, boards):
                     pt_x = x_edge+x_sign*.30
                     outer_x = min(pt_x,pt_x+x_sign*2.2)
                     wrap_y = min(edge+sign*2.4,edge-sign*4.4)
-                    side_stop = box(outer_x,wrap_y,WALL-.1,2.2,6.8,PCB_TOP+.6-WALL+.1)
+                    side_stop = box(outer_x,wrap_y,floor-.1,2.2,6.8,top+.6-floor+.1)
                     bridge_x = min(x-2.5,outer_x)
                     bridge_width = max(x+2.5,outer_x+2.2)-bridge_x
                     bridge_y = min(edge+sign*.25,edge+sign*2.4)
-                    end_stop = box(bridge_x,bridge_y,WALL-.1,bridge_width,2.15,PCB_TOP+.6-WALL+.1)
+                    end_stop = box(bridge_x,bridge_y,floor-.1,bridge_width,2.15,top+.6-floor+.1)
                     shell = fuse([shell,side_stop,end_stop])
                     continue
-                z = PCB_TOP+.35
+                z = top+.35
                 spindle = z_cylinder(x,pivot_y,z-.1,1.45,3.05)
                 cap = cq.Workplane(obj=cq.Solid.makeCone(1.45,2.0,.55,cq.Vector(x,pivot_y,z+2.70)))
                 cap = cap.union(z_cylinder(x,pivot_y,z+3.20,2.0,.65))
@@ -177,9 +177,9 @@ def cut_switch_opening(shell, x, rear, z):
                          SWITCH_CUTOUT_WIDTH,WALL+.2,SWITCH_CUTOUT_HEIGHT))
 
 
-def rear_switch_reference():
+def rear_switch_reference(x=SWITCH_X, z=SWITCH_Z):
     """KCD1-101 size envelope. The HUAREW sample still needs a physical fit check."""
-    x, z = SWITCH_X, SWITCH_Z
+
     envelope_start = DEPTH-WALL-SWITCH_REAR_ENVELOPE
     body = box(x-6.4,envelope_start,z-9.4,12.8,DEPTH-envelope_start+.05,18.8)
     bezel = box(x-7.5,DEPTH,z-10.5,15,2,21)
