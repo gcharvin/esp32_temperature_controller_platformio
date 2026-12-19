@@ -55,16 +55,22 @@ def check_sensor(printed, parts, routes):
     return fitted
 
 
-def main():
-    printed, parts, clips, latches = previous.build(CENTERS, SENSOR_Y)
+def build_checked(fit=previous.RearFit()):
+    printed, parts, clips, latches = previous.build(CENTERS, SENSOR_Y, fit)
     shell = printed[0]['shape']
     vents = check_vents(shell)
     print('Vents', vents, flush=True)
-    report, routes = previous.validate(printed, parts, clips, latches, SENSOR_Y)
+    report, routes = previous.validate(printed, parts, clips, latches, SENSOR_Y, fit)
     fitted = check_sensor(printed, parts, routes)
     report.update(vents=vents, TMP117=dict(lower_left_indices=[4, 6],
                   bolt_y_mm=[CENTERS[3], CENTERS[5]], support_center_y_mm=SENSOR_Y,
                   bolt_z_mm=sensor.CLAMP_CENTER_Z, holder_checked=True))
+    return printed, parts, routes, fitted, report
+
+
+def main():
+    printed, parts, routes, fitted, report = build_checked()
+    shell = printed[0]['shape']
     compact.export_parts(printed, FOLDER, WIDTH, membranes={'NTC_PROBE':previous.PROBE})
     stack.export_tools(FOLDER)
     previous.export_checks(printed, parts, routes, FOLDER, 'v21')

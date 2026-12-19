@@ -1,0 +1,240 @@
+{
+  "case_mm": [
+    137,
+    150,
+    72
+  ],
+  "front_x_z_mm": {
+    "BH1750": [
+      120,
+      54
+    ],
+    "encoder": [
+      120,
+      24
+    ]
+  },
+  "rear_x_z_mm": {
+    "USB": [
+      28,
+      47
+    ],
+    "NTC_PROBE": [
+      28,
+      19
+    ],
+    "HEATER": [
+      65,
+      48
+    ],
+    "SW1": [
+      109,
+      47
+    ],
+    "POWER_24V": [
+      109,
+      20
+    ]
+  },
+  "boards_z_mm": [
+    8,
+    40
+  ],
+  "feet_centers_mm": [
+    [
+      14,
+      14
+    ],
+    [
+      14,
+      136
+    ],
+    [
+      123,
+      14
+    ],
+    [
+      123,
+      136
+    ]
+  ],
+  "foot_mm": [
+    12.7,
+    3.6
+  ],
+  "pocket_mm": [
+    14.5,
+    1.2
+  ],
+  "gap_mm": 2.4,
+  "pitch_mm": 74.39999999999999,
+  "two_units_mm": 149.99999999999997,
+  "collisions_mm3": {
+    "printed_fit": [],
+    "fit_A": [],
+    "fit_B": [],
+    "fit_LCD": [],
+    "fit_rear": [],
+    "fit_USB": [],
+    "fit_controls": [],
+    "rear_HEATER": [],
+    "rear_USB": [],
+    "rear_POWER_24V": [],
+    "rear_SW1": [],
+    "rear_NTC_PROBE": [],
+    "switch_wiring": [],
+    "TMP117_space": [],
+    "JST_A_J1": [],
+    "JST_A_J6": [],
+    "JST_A_J7": [],
+    "JST_B_J1": [],
+    "driver_J2.1": [],
+    "driver_J2.2": [],
+    "driver_J3.1": [],
+    "driver_J3.2": [],
+    "JST_B_J6": [],
+    "JST_B_J7": [],
+    "rotation_Clip_A_1": [],
+    "rotation_Clip_A_2": [],
+    "rotation_Clip_B_3": [],
+    "rotation_Clip_B_4": [],
+    "insert_LCD": [],
+    "insert_A": [],
+    "insert_B": [],
+    "slide_loaded_panel": [],
+    "blank_lid": [],
+    "latch_1": [],
+    "latch_2": [],
+    "latch_3": [],
+    "latch_4": [],
+    "slide_sensor": [],
+    "encoder_insertion": [],
+    "flat_base": [],
+    "stacked_feet": [],
+    "guide_1": [],
+    "guide_2": [],
+    "guide_3": [],
+    "guide_4": [],
+    "routes_vs_hardware": [],
+    "routes_vs_routes": [],
+    "routes_vs_solder": [],
+    "right_corridor": [],
+    "B_descent_over_wiring": [],
+    "solder_vs_A": []
+  },
+  "harness_mm": {
+    "optional_UART_conflicts": [
+      [
+        "XH_A_J10",
+        "USB_C_DEVKIT_MALE_PLUG_TBD",
+        12.6175
+      ],
+      [
+        "A_J10_UART_optional",
+        "USB_C_DEVKIT_MALE_PLUG_TBD",
+        0.04846
+      ]
+    ],
+    "usb_protrusion_limit": 24.35,
+    "plug_22_margin": 2.35,
+    "usb_cable_side_margin": 0.425,
+    "rejected_usb_27mm": [
+      [
+        "USB_27mm",
+        "XH_A_J7",
+        18.56855
+      ]
+    ],
+    "plug_top": 22,
+    "diameter": 5,
+    "bend_center_radius": 8,
+    "run_top": 33.5,
+    "B_bottom": 38.4,
+    "solder_allowance": 3,
+    "clear_to_solder": 1.9,
+    "A_headers_behind_B": {
+      "J1": 14.525,
+      "J6": 14.525,
+      "J7": 8.525
+    },
+    "free_side_volume": [
+      16,
+      63,
+      48
+    ]
+  },
+  "right_post_mm": [
+    10,
+    8
+  ],
+  "right_foot_mm": [
+    14,
+    12
+  ],
+  "knob_to_edge_mm": 9.5,
+  "cutouts_mm": {
+    "heater_w_h_r": [
+      19.6,
+      12.6,
+      3.8
+    ],
+    "heater_pitch": 25,
+    "screw": 3.4,
+    "DC": 11.5,
+    "USB": 22,
+    "NTC": 6.3,
+    "SW1": [
+      12.6,
+      19.6
+    ]
+  },
+  "vents": {
+    "centers_y_mm": [
+      31.8,
+      41.4,
+      51.0,
+      60.6,
+      70.2,
+      79.8,
+      89.4,
+      99.0,
+      108.6,
+      118.2
+    ],
+    "centers_z_mm": [
+      14.5,
+      48.5
+    ],
+    "pitch_mm": 9.6,
+    "width_mm": 3.2,
+    "height_mm": 13,
+    "through_slots": 40
+  },
+  "TMP117": {
+    "lower_left_indices": [
+      4,
+      6
+    ],
+    "bolt_y_mm": [
+      60.6,
+      79.8
+    ],
+    "support_center_y_mm": 70.2,
+    "bolt_z_mm": 11.6,
+    "holder_checked": true
+  },
+  "rear_fit": {
+    "SW1_body": [
+      11.88,
+      18.2
+    ],
+    "heater_body_w_h_r": [
+      18.8,
+      11.54,
+      3.8
+    ],
+    "heater_flat_side": "SW1",
+    "heater_rounded_side": "USB",
+    "screw_web_mm": 1.0
+  }
+}

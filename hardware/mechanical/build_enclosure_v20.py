@@ -5,6 +5,7 @@
 """Stackable v20. Rear hardware is represented by fit envelopes, not vendor solids."""
 import json
 import math
+from dataclasses import dataclass
 
 import cadquery as cq
 
@@ -21,9 +22,7 @@ CORNERS = [(x, y) for x in (stack.OFFSET, WIDTH-stack.OFFSET)
            for y in (stack.OFFSET, DEPTH-stack.OFFSET)]
 USB, PROBE, HEAT, SWITCH, POWER = (28, 47), (28, 19), (65, 48), (109, 47), (109, 20)
 REAR = dict(USB=USB, NTC_PROBE=PROBE, HEATER=HEAT, SW1=SWITCH, POWER_24V=POWER)
-XT_SLOT = (19.5, 12.05, 3.8)
 XT_PITCH, XT_CLEARANCE = 25, 3.4
-SW_SLOT = (12.6, 17.6)
 DC_D, USB_D = 11.5, 22
 INNER = DEPTH-WALL
 YELLOW = (.99, .61, .04)
@@ -33,30 +32,44 @@ def oblong(x, y, z, w, d, h, r):
     return box(x-w/2, y, z-h/2, w, d, h).edges('|Y').fillet(r)
 
 
-def drill(panel, ports=REAR):
+@dataclass(frozen=True)
+class RearFit:
+    switch_slot: tuple = (12.6, 17.6)
+    switch_body: tuple = (12, 17)
+    xt_slot: tuple = (19.5, 12.05, 3.8)
+    xt_body: tuple = (19.1, 11.65, 3.8)
+    flat_toward_switch: bool = False
+
+    def xt_profile(self, x, y, z, depth, dimensions):
+        w, h, r = dimensions
+        block = box(x-w/2, y, z-h/2, w, depth, h)
+        # X increases from USB towards SW1 in the assembly frame.
+        return block.edges('|Y and <X' if self.flat_toward_switch else '|Y').fillet(r)
+
+
+def drill(panel, ports=REAR, fit=RearFit()):
     for (x, z), diameter in ((ports['USB'], USB_D), (ports['POWER_24V'], DC_D), (ports['NTC_PROBE'], 6.3)):
         panel = panel.cut(cyl(x, INNER-.1, z, diameter/2, WALL+.2))
     px, pz = ports['NTC_PROBE']
     panel = panel.cut(cyl(px, INNER+1.5, pz, 7, 1.6))
     x, z = ports['SW1']
-    w, h = SW_SLOT
+    w, h = fit.switch_slot
     panel = panel.cut(box(x-9, INNER-.1, z-12, 18, 1.7, 24))
     panel = panel.cut(box(x-w/2, INNER-.1, z-h/2, w, WALL+.2, h))
     x, z = ports['HEATER']
-    w, h, r = XT_SLOT
-    panel = panel.cut(oblong(x, INNER-.1, z, w, WALL+.2, h, r))
+    panel = panel.cut(fit.xt_profile(x, INNER-.1, z, WALL+.2, fit.xt_slot))
     for sign in (-1, 1):
         panel = panel.cut(cyl(x+sign*XT_PITCH/2, INNER-.1, z, XT_CLEARANCE/2, WALL+.2))
     return panel
 
 
-def rear_hardware():
+def rear_hardware(fit=RearFit()):
     def rear(name, shape, color='module'):
         return item(name, shape, 'rear', color)
 
     x, z = HEAT
     flange = oblong(x, DEPTH, z, 34, 3.1, 15.8, 3.5)
-    body = oblong(x, DEPTH-12.5, z, 19.1, 12.6, 11.65, 3.8)
+    body = fit.xt_profile(x, DEPTH-12.5, z, 12.6, fit.xt_body)
     xt = flange.union(body)
     parts = []
     for sign in (-1, 1):
@@ -81,7 +94,8 @@ def rear_hardware():
                  cyl(x, DEPTH, z, 6.25, 2)])
     parts.append(rear('POWER_24V_DC099', jack.cut(cyl(x, DEPTH-7, z, 2.75, 10)), 'metal'))
     x, z = SWITCH
-    housing = box(x-6, INNER-24, z-8.5, 12, 27.1, 17).union(box(x-7.5, DEPTH, z-10.5, 15, 2, 21))
+    w, h = fit.switch_body
+    housing = box(x-w/2, INNER-24, z-h/2, w, 27.1, h).union(box(x-7.5, DEPTH, z-10.5, 15, 2, 21))
     rocker = rear_switch_reference(x, z)[1]['shape']
     parts.append(rear('SW1_VEXUNGA', housing.union(rocker)))
     return parts
@@ -99,10 +113,10 @@ def stiffer_posts(shell, board):
     return shell
 
 
-def build(vent_centers=None, sensor_y=68.2):
+def build(vent_centers=None, sensor_y=68.2, fit=RearFit()):
     shell, lid, latches = compact.chassis(WIDTH, vent_centers, sensor_y)
     shell, lid, light = stack.front(shell, lid)
-    parts = light+rear_hardware()
+    parts = light+rear_hardware(fit)
     for part in compact.electronics(front_encoder=stack.ENCODER):
         name = part['name']
         if part['group']=='rear':
@@ -127,7 +141,7 @@ def build(vent_centers=None, sensor_y=68.2):
     board = next(p for p in parts if p['name']=='PCB_B')
     shell = stiffer_posts(shell, board)
     return compact.mount_boards(shell, lid, latches, parts, compact.blank_panel(width=WIDTH),
-                                drill_panel=drill)
+                                drill_panel=lambda blank: drill(blank, fit=fit))
 
 
 # Cable and solder allowances are mechanical test envelopes, not measured wire specs.
@@ -212,11 +226,11 @@ def cable_checks(printed, parts):
                                 A_headers_behind_B=intervals, free_side_volume=[16, 63, 48])
 
 
-def export_checks(printed, parts, routes, folder=FOLDER, tag='v20'):
+def export_checks(printed, parts, routes, folder=FOLDER, tag='v20', fit=RearFit()):
     # The gauge repeats the five cuts at their actual panel thickness, on one row.
     layout = dict(USB=(18, 18), HEATER=(56, 18), SW1=(88, 18),
                   POWER_24V=(111, 18), NTC_PROBE=(131, 18))
-    gauge = drill(box(0, INNER, 0, 142, WALL, 36).edges('|Y').fillet(3), layout)
+    gauge = drill(box(0, INNER, 0, 142, WALL, 36).edges('|Y').fillet(3), layout, fit)
     gauge = on_bed(gauge, -90)
     assert gauge.val().isValid() and len(gauge.val().Solids()) == 1
     for ext in ('stl', 'step'):
@@ -236,14 +250,14 @@ def export_checks(printed, parts, routes, folder=FOLDER, tag='v20'):
     assert cq.importers.importStep(str(path)).val().isValid()
 
 
-def validate(printed, parts, clips, latches, sensor_y=68.2):
+def validate(printed, parts, clips, latches, sensor_y=68.2, fit=RearFit()):
     routes, routing_checks, allowances = cable_checks(printed, parts)
     report = stack.validate(printed, parts, clips, latches, WIDTH, CORNERS, REAR, sensor_y)
     report['collisions_mm3'].update(routing_checks)
     report.update(harness_mm=allowances, right_post_mm=[10, 8], right_foot_mm=[14, 12],
                   knob_to_edge_mm=WIDTH-stack.ENCODER[0]-7.5,
-                  cutouts_mm=dict(heater_w_h_r=XT_SLOT, heater_pitch=XT_PITCH, screw=XT_CLEARANCE,
-                                  DC=DC_D, USB=USB_D, NTC=6.3, SW1=SW_SLOT))
+                  cutouts_mm=dict(heater_w_h_r=fit.xt_slot, heater_pitch=XT_PITCH, screw=XT_CLEARANCE,
+                                  DC=DC_D, USB=USB_D, NTC=6.3, SW1=fit.switch_slot))
     failures = {k: v for k, v in report['collisions_mm3'].items() if v}
     assert not failures, failures
     return report, routes
